@@ -1,5 +1,11 @@
 # Histórico de Versões e Atualizações — NEON
 
+## v1.5.9 (2026-12-06)
+- **Valor Intacto nos Meses Passados (Cotação do Dólar Travada por Projeto e por Mês)**:
+  - Adicionado travamento automático da cotação do dólar (`WorkProject.usdToBrlRate` + histórico `themeColors.monthlyUsdToBrlRates`) sempre que um projeto é finalizado ou pertence a um mês passado.
+  - Agora, quando o dólar sobe ou desce (pela cotação ao vivo ou edição manual), **os valores em Reais (`R$`) — tanto o Bruto intacto quanto o Líquido e a Hora Média — dos meses passados e projetos concluídos NÃO mudam mais** (na aba **Projetos**, na aba **Dale** e no gráfico anual **`Graphs`**, no PC e no Mobile).
+  - Exibição sempre visível do **Valor Bruto Intacto (`$X.XX` e `R$ Y,YY`)** nos cards e nos resumos mensais, além do selo **`🔒 USD R$ X,XX`** (no PC, clicável caso o usuário queira ajustar manualmente a cotação de algum projeto antigo específico).
+
 ## v1.5.8 (2026-12-06)
 - **Mudar o Mês de Finalização de Projetos (`📅 Mudar Mês`)**:
   - Adicionado botão **`📅 Mudar Mês`** em todos os projetos concluídos (tanto na aba **Projetos** quanto na aba **Dale**, no PC e no Mobile) com seletor rápido de **Ano (`◀ 2026 ▶`)** e **12 Meses (`Jan` a `Dez`)**, permitindo corrigir o mês de conclusão caso o usuário tenha esquecido de marcar o projeto como feito na virada do mês.

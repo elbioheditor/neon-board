@@ -44,22 +44,59 @@ export const PAYMENT_METHODS_INFO: Record<
   },
 };
 
+export function resolveProjectUsdToBrlRate(
+  project: WorkProject,
+  liveUsdToBrlRate: number = 5.8,
+  monthlyRates?: Record<string, number>
+): { rate: number; isLocked: boolean } {
+  if (
+    typeof project.usdToBrlRate === 'number' &&
+    Number.isFinite(project.usdToBrlRate) &&
+    project.usdToBrlRate > 0
+  ) {
+    return { rate: project.usdToBrlRate, isLocked: true };
+  }
+  const ym = getProjectMonthKey(project);
+  const currentYm = getBrasiliaYearMonth();
+  if (
+    (project.status === 'completed' || ym < currentYm) &&
+    monthlyRates &&
+    typeof monthlyRates[ym] === 'number' &&
+    Number.isFinite(monthlyRates[ym]) &&
+    monthlyRates[ym] > 0
+  ) {
+    return { rate: monthlyRates[ym], isLocked: true };
+  }
+  return {
+    rate:
+      Number.isFinite(liveUsdToBrlRate) && liveUsdToBrlRate > 0
+        ? liveUsdToBrlRate
+        : 5.8,
+    isLocked: false,
+  };
+}
+
 export function getProjectPaymentBreakdown(
   project: WorkProject,
-  usdToBrlRate: number
+  liveUsdToBrlRate: number = 5.8,
+  monthlyRates?: Record<string, number>
 ) {
+  const { rate: effectiveRate, isLocked: isRateLocked } =
+    resolveProjectUsdToBrlRate(project, liveUsdToBrlRate, monthlyRates);
   const grossUsd = Math.max(0, Number(project.amountUsd) || 0);
   const method = project.paymentMethod;
   const feeDecimal = method ? PAYMENT_METHODS_INFO[method].feeDecimal : 0;
   const feePercent = method ? PAYMENT_METHODS_INFO[method].feePercent : 0;
   const feeUsd = grossUsd * feeDecimal;
   const netUsd = Math.max(0, grossUsd - feeUsd);
-  const grossBrl = grossUsd * usdToBrlRate;
-  const netBrl = netUsd * usdToBrlRate;
-  const feeBrl = feeUsd * usdToBrlRate;
+  const grossBrl = grossUsd * effectiveRate;
+  const netBrl = netUsd * effectiveRate;
+  const feeBrl = feeUsd * effectiveRate;
   return {
     method,
     feePercent,
+    effectiveRate,
+    isRateLocked,
     grossUsd,
     feeUsd,
     netUsd,
@@ -181,6 +218,7 @@ interface ProjectsTabMobileProps {
   cards: TaskCard[];
   nowMs: number;
   usdToBrlRate: number;
+  monthlyUsdToBrlRates?: Record<string, number>;
   themeColors: ThemeColors;
   onUpdateUsdToBrlRate: (rate: number) => void;
   onAddClient: (clientName: string) => void;
@@ -209,6 +247,7 @@ export const ProjectsTabMobile: React.FC<ProjectsTabMobileProps> = ({
   cards,
   nowMs,
   usdToBrlRate,
+  monthlyUsdToBrlRates,
   themeColors,
   onUpdateUsdToBrlRate,
   onAddClient,
@@ -295,10 +334,16 @@ export const ProjectsTabMobile: React.FC<ProjectsTabMobileProps> = ({
   ) => {
     const mm = String(monthIndex0 + 1).padStart(2, '0');
     const targetYm = `${monthPickerYear}-${mm}`;
+    const lockedRate =
+      project.usdToBrlRate && project.usdToBrlRate > 0
+        ? project.usdToBrlRate
+        : (monthlyUsdToBrlRates && monthlyUsdToBrlRates[targetYm]) ||
+          usdToBrlRate;
     onUpdateProject({
       ...project,
       status: 'completed',
       completedAt: buildCompletedAtForYearMonth(targetYm, project.completedAt),
+      usdToBrlRate: lockedRate,
     });
     setEditingMonthProjectId(null);
     setMovedMonthNotice({ title: project.title, targetYm });
@@ -505,33 +550,63 @@ export const ProjectsTabMobile: React.FC<ProjectsTabMobileProps> = ({
   );
 
   const monthlyMetrics = useMemo(() => {
-    const completedGrossUsd = completedProjectsForMonth.reduce(
-      (acc, p) => acc + (Number(p.amountUsd) || 0),
+    const completedBreakdowns = completedProjectsForMonth.map((p) => ({
+      project: p,
+      breakdown: getProjectPaymentBreakdown(
+        p,
+        usdToBrlRate,
+        monthlyUsdToBrlRates
+      ),
+      seconds: getProjectTotalSeconds(p, boardCards, nowMs),
+    }));
+
+    const completedGrossUsd = completedBreakdowns.reduce(
+      (acc, item) => acc + item.breakdown.grossUsd,
       0
     );
-    const completedUsd = completedProjectsForMonth.reduce(
-      (acc, p) => acc + getProjectNetUsd(p),
+    const completedGrossBrl = completedBreakdowns.reduce(
+      (acc, item) => acc + item.breakdown.grossBrl,
+      0
+    );
+    const completedUsd = completedBreakdowns.reduce(
+      (acc, item) => acc + item.breakdown.netUsd,
       0
     );
     const completedFeeUsd = Math.max(0, completedGrossUsd - completedUsd);
-    const completedBrl = completedUsd * usdToBrlRate;
-    const completedSeconds = completedProjectsForMonth.reduce(
-      (acc, p) => acc + getProjectTotalSeconds(p, boardCards, nowMs),
+    const completedBrl = completedBreakdowns.reduce(
+      (acc, item) => acc + item.breakdown.netBrl,
+      0
+    );
+    const completedSeconds = completedBreakdowns.reduce(
+      (acc, item) => acc + item.seconds,
       0
     );
 
-    const activeGrossUsd = activeProjects.reduce(
-      (acc, p) => acc + (Number(p.amountUsd) || 0),
+    const activeBreakdowns = activeProjects.map((p) => ({
+      project: p,
+      breakdown: getProjectPaymentBreakdown(
+        p,
+        usdToBrlRate,
+        monthlyUsdToBrlRates
+      ),
+      seconds: getProjectTotalSeconds(p, boardCards, nowMs),
+    }));
+
+    const activeGrossUsd = activeBreakdowns.reduce(
+      (acc, item) => acc + item.breakdown.grossUsd,
       0
     );
-    const activeUsd = activeProjects.reduce(
-      (acc, p) => acc + getProjectNetUsd(p),
+    const activeUsd = activeBreakdowns.reduce(
+      (acc, item) => acc + item.breakdown.netUsd,
       0
     );
     const activeFeeUsd = Math.max(0, activeGrossUsd - activeUsd);
-    const activeBrl = activeUsd * usdToBrlRate;
-    const activeSeconds = activeProjects.reduce(
-      (acc, p) => acc + getProjectTotalSeconds(p, boardCards, nowMs),
+    const activeBrl = activeBreakdowns.reduce(
+      (acc, item) => acc + item.breakdown.netBrl,
+      0
+    );
+    const activeSeconds = activeBreakdowns.reduce(
+      (acc, item) => acc + item.seconds,
       0
     );
 
@@ -540,21 +615,34 @@ export const ProjectsTabMobile: React.FC<ProjectsTabMobileProps> = ({
     const totalHoursAll = totalSecondsInMonth / 3600;
 
     let avgHourlyUsd = 0;
+    let avgHourlyBrl = 0;
     if (completedUsd > 0 && totalHoursCompleted > 0) {
       avgHourlyUsd = completedUsd / totalHoursCompleted;
+      avgHourlyBrl = completedBrl / totalHoursCompleted;
     } else if (totalHoursAll > 0) {
-      const projectsWithHoursUsd = [
-        ...completedProjectsForMonth,
-        ...activeProjects,
-      ]
-        .filter((p) => getProjectTotalSeconds(p, boardCards, nowMs) > 0)
-        .reduce((acc, p) => acc + getProjectNetUsd(p), 0);
+      const itemsWithHours = [
+        ...completedBreakdowns,
+        ...activeBreakdowns,
+      ].filter((item) => item.seconds > 0);
+      const projectsWithHoursUsd = itemsWithHours.reduce(
+        (acc, item) => acc + item.breakdown.netUsd,
+        0
+      );
+      const projectsWithHoursBrl = itemsWithHours.reduce(
+        (acc, item) => acc + item.breakdown.netBrl,
+        0
+      );
       avgHourlyUsd = projectsWithHoursUsd / totalHoursAll;
+      avgHourlyBrl = projectsWithHoursBrl / totalHoursAll;
     }
-    const avgHourlyBrl = avgHourlyUsd * usdToBrlRate;
+
+    const hasLockedRates = completedBreakdowns.some(
+      (item) => item.breakdown.isRateLocked
+    );
 
     return {
       completedGrossUsd,
+      completedGrossBrl,
       completedFeeUsd,
       completedUsd,
       completedBrl,
@@ -567,6 +655,7 @@ export const ProjectsTabMobile: React.FC<ProjectsTabMobileProps> = ({
       totalSecondsInMonth,
       avgHourlyUsd,
       avgHourlyBrl,
+      hasLockedRates,
     };
   }, [
     completedProjectsForMonth,
@@ -574,6 +663,7 @@ export const ProjectsTabMobile: React.FC<ProjectsTabMobileProps> = ({
     boardCards,
     nowMs,
     usdToBrlRate,
+    monthlyUsdToBrlRates,
   ]);
 
   const handlePrevMonth = () => {
@@ -805,7 +895,11 @@ export const ProjectsTabMobile: React.FC<ProjectsTabMobileProps> = ({
   };
 
   const renderValueBadgeOrEditor = (project: WorkProject) => {
-    const paymentInfo = getProjectPaymentBreakdown(project, usdToBrlRate);
+    const paymentInfo = getProjectPaymentBreakdown(
+      project,
+      usdToBrlRate,
+      monthlyUsdToBrlRates
+    );
     if (editingValueProjectId === project.id) {
       return (
         <View style={styles.valueEditorBox}>
@@ -850,7 +944,13 @@ export const ProjectsTabMobile: React.FC<ProjectsTabMobileProps> = ({
         </Text>
         {paymentInfo.method && paymentInfo.grossUsd > 0 && (
           <Text style={{ color: '#94a3b8', fontSize: 9, marginTop: 1 }}>
-            Bruto: {formatUsd(paymentInfo.grossUsd)} (-{paymentInfo.feePercent}%)
+            Bruto: {formatUsd(paymentInfo.grossUsd)} (
+            {formatBrl(paymentInfo.grossBrl)}) (-{paymentInfo.feePercent}%)
+          </Text>
+        )}
+        {paymentInfo.isRateLocked && (
+          <Text style={{ color: '#67e8f9', fontSize: 9, marginTop: 1 }}>
+            🔒 USD R$ {paymentInfo.effectiveRate.toFixed(2)}
           </Text>
         )}
       </View>
@@ -1263,7 +1363,7 @@ export const ProjectsTabMobile: React.FC<ProjectsTabMobileProps> = ({
       <View style={styles.kpiGrid}>
         <View style={[styles.kpiCard, { borderColor: 'rgba(16,185,129,0.4)' }]}>
           <Text style={[styles.kpiLabel, { color: '#6ee7b7' }]}>
-            GANHOS NO MÊS
+            GANHOS NO MÊS {monthlyMetrics.hasLockedRates ? '🔒' : ''}
           </Text>
           <Text style={[styles.kpiMainValue, { color: '#34d399' }]}>
             {formatUsd(monthlyMetrics.completedUsd)}
@@ -1272,6 +1372,12 @@ export const ProjectsTabMobile: React.FC<ProjectsTabMobileProps> = ({
             {formatBrl(monthlyMetrics.completedBrl)} •{' '}
             {completedProjectsForMonth.length} concl.
           </Text>
+          {monthlyMetrics.completedGrossUsd > 0 && (
+            <Text style={{ color: '#94a3b8', fontSize: 9.5, marginTop: 2 }}>
+              Bruto: {formatUsd(monthlyMetrics.completedGrossUsd)} (
+              {formatBrl(monthlyMetrics.completedGrossBrl)})
+            </Text>
+          )}
         </View>
 
         <View
@@ -1346,7 +1452,11 @@ export const ProjectsTabMobile: React.FC<ProjectsTabMobileProps> = ({
           );
           const totalSecs = getProjectTotalSeconds(project, boardCards, nowMs);
           const hoursFloat = totalSecs / 3600;
-          const paymentInfo = getProjectPaymentBreakdown(project, usdToBrlRate);
+          const paymentInfo = getProjectPaymentBreakdown(
+            project,
+            usdToBrlRate,
+            monthlyUsdToBrlRates
+          );
           const effectiveUsdPerHour =
             hoursFloat > 0 ? paymentInfo.netUsd / hoursFloat : 0;
           const isEditing = editingId === project.id;
@@ -1569,7 +1679,10 @@ export const ProjectsTabMobile: React.FC<ProjectsTabMobileProps> = ({
                         </Text>
                         {effectiveUsdPerHour > 0 && (
                           <Text style={styles.hourlyRateSub}>
-                            {formatBrl(effectiveUsdPerHour * usdToBrlRate)}/h
+                            {formatBrl(
+                              effectiveUsdPerHour * paymentInfo.effectiveRate
+                            )}
+                            /h
                           </Text>
                         )}
                       </View>
@@ -1806,7 +1919,11 @@ export const ProjectsTabMobile: React.FC<ProjectsTabMobileProps> = ({
         completedProjectsForMonth.map((project, compIdx) => {
           const totalSecs = getProjectTotalSeconds(project, boardCards, nowMs);
           const hoursFloat = totalSecs / 3600;
-          const paymentInfo = getProjectPaymentBreakdown(project, usdToBrlRate);
+          const paymentInfo = getProjectPaymentBreakdown(
+            project,
+            usdToBrlRate,
+            monthlyUsdToBrlRates
+          );
           const effectiveRateUsd =
             hoursFloat > 0 ? paymentInfo.netUsd / hoursFloat : 0;
 

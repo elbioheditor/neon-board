@@ -20,6 +20,7 @@ import {
   User,
   Users,
   Calendar,
+  Lock,
 } from 'lucide-react';
 import {
   ProjectPaymentMethod,
@@ -53,13 +54,48 @@ export const PAYMENT_METHODS_INFO: Record<
   },
 };
 
+export function resolveProjectUsdToBrlRate(
+  project: WorkProject,
+  liveUsdToBrlRate: number = 5.8,
+  monthlyRates?: Record<string, number>
+): { rate: number; isLocked: boolean } {
+  if (
+    typeof project.usdToBrlRate === 'number' &&
+    Number.isFinite(project.usdToBrlRate) &&
+    project.usdToBrlRate > 0
+  ) {
+    return { rate: project.usdToBrlRate, isLocked: true };
+  }
+  const ym = getProjectMonthKey(project);
+  const currentYm = getBrasiliaYearMonth();
+  if (
+    (project.status === 'completed' || ym < currentYm) &&
+    monthlyRates &&
+    typeof monthlyRates[ym] === 'number' &&
+    Number.isFinite(monthlyRates[ym]) &&
+    monthlyRates[ym] > 0
+  ) {
+    return { rate: monthlyRates[ym], isLocked: true };
+  }
+  return {
+    rate:
+      Number.isFinite(liveUsdToBrlRate) && liveUsdToBrlRate > 0
+        ? liveUsdToBrlRate
+        : 5.8,
+    isLocked: false,
+  };
+}
+
 export function getProjectPaymentBreakdown(
   project: WorkProject,
-  usdToBrlRate: number = 5.8
+  liveUsdToBrlRate: number = 5.8,
+  monthlyRates?: Record<string, number>
 ): {
   method: ProjectPaymentMethod | undefined;
   methodLabel: string;
   feePercent: number;
+  effectiveRate: number;
+  isRateLocked: boolean;
   grossUsd: number;
   feeUsd: number;
   netUsd: number;
@@ -67,19 +103,23 @@ export function getProjectPaymentBreakdown(
   feeBrl: number;
   netBrl: number;
 } {
+  const { rate: effectiveRate, isLocked: isRateLocked } =
+    resolveProjectUsdToBrlRate(project, liveUsdToBrlRate, monthlyRates);
   const grossUsd = Math.max(0, Number(project.amountUsd) || 0);
   const method = project.paymentMethod;
   const feePercent = method ? PAYMENT_METHODS_INFO[method].feePercent : 0;
   const methodLabel = method ? PAYMENT_METHODS_INFO[method].label : 'Sem taxa';
   const feeUsd = grossUsd * (feePercent / 100);
   const netUsd = Math.max(0, grossUsd - feeUsd);
-  const grossBrl = grossUsd * usdToBrlRate;
-  const feeBrl = feeUsd * usdToBrlRate;
-  const netBrl = netUsd * usdToBrlRate;
+  const grossBrl = grossUsd * effectiveRate;
+  const feeBrl = feeUsd * effectiveRate;
+  const netBrl = netUsd * effectiveRate;
   return {
     method,
     methodLabel,
     feePercent,
+    effectiveRate,
+    isRateLocked,
     grossUsd,
     feeUsd,
     netUsd,
@@ -208,6 +248,7 @@ interface ProjectsViewProps {
   cards: TaskCard[];
   nowMs: number;
   usdToBrlRate: number;
+  monthlyUsdToBrlRates?: Record<string, number>;
   onUpdateUsdToBrlRate: (rate: number) => void;
   onAddClient: (clientName: string) => void;
   onDeleteClient: (clientName: string) => void;
@@ -245,6 +286,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   cards,
   nowMs,
   usdToBrlRate,
+  monthlyUsdToBrlRates,
   onUpdateUsdToBrlRate,
   onAddClient,
   onDeleteClient,
@@ -303,6 +345,32 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     string | null
   >(null);
   const [valueInputUsd, setValueInputUsd] = useState('');
+
+  // Quick inline locked USD->BRL exchange rate editing per completed project
+  const [editingLockedRateProjectId, setEditingLockedRateProjectId] = useState<
+    string | null
+  >(null);
+  const [lockedRateInput, setLockedRateInput] = useState('');
+
+  const openEditLockedRate = (project: WorkProject, currentRate: number) => {
+    if (readOnly) return;
+    if (editingLockedRateProjectId === project.id) {
+      setEditingLockedRateProjectId(null);
+      return;
+    }
+    setEditingLockedRateProjectId(project.id);
+    setLockedRateInput(currentRate.toFixed(2));
+  };
+
+  const saveLockedRate = (project: WorkProject) => {
+    const parsed = parseFloat(lockedRateInput.replace(',', '.'));
+    if (isNaN(parsed) || parsed <= 0) return;
+    onUpdateProject({
+      ...project,
+      usdToBrlRate: Math.round(parsed * 100) / 100,
+    });
+    setEditingLockedRateProjectId(null);
+  };
 
   const openEditValue = (project: WorkProject) => {
     if (readOnly) return;
@@ -363,10 +431,16 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       targetYm,
       project.completedAt
     );
+    const lockedRate =
+      project.usdToBrlRate && project.usdToBrlRate > 0
+        ? project.usdToBrlRate
+        : (monthlyUsdToBrlRates && monthlyUsdToBrlRates[targetYm]) ||
+          usdToBrlRate;
     onUpdateProject({
       ...project,
       status: 'completed',
       completedAt: nextCompletedAt,
+      usdToBrlRate: lockedRate,
     });
     setEditingMonthProjectId(null);
     setMovedMonthNotice({ title: project.title, targetYm });
@@ -511,39 +585,71 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     [boardProjects, selectedYearMonth]
   );
 
-  // Monthly financial & time metrics (Net after PayPal 6.4% or Wise 0.33% fees, plus Gross & Fees breakdown)
+  // Monthly financial & time metrics (Net after PayPal 6.4% or Wise 0.33% fees, plus intact Gross & Locked Historical BRL per project)
   const monthlyMetrics = useMemo(() => {
-    // Completed projects in selected month
-    const completedGrossUsd = completedProjectsForMonth.reduce(
-      (acc, p) => acc + (Number(p.amountUsd) || 0),
+    // Completed projects in selected month (each project uses its locked usdToBrlRate so past months NEVER shift!)
+    const completedBreakdowns = completedProjectsForMonth.map((p) => ({
+      project: p,
+      breakdown: getProjectPaymentBreakdown(
+        p,
+        usdToBrlRate,
+        monthlyUsdToBrlRates
+      ),
+      seconds: getProjectTotalSeconds(p, boardCards, nowMs),
+    }));
+
+    const completedGrossUsd = completedBreakdowns.reduce(
+      (acc, item) => acc + item.breakdown.grossUsd,
       0
     );
-    const completedUsd = completedProjectsForMonth.reduce(
-      (acc, p) => acc + getProjectPaymentBreakdown(p, usdToBrlRate).netUsd,
+    const completedGrossBrl = completedBreakdowns.reduce(
+      (acc, item) => acc + item.breakdown.grossBrl,
+      0
+    );
+    const completedUsd = completedBreakdowns.reduce(
+      (acc, item) => acc + item.breakdown.netUsd,
       0
     );
     const completedFeeUsd = Math.max(0, completedGrossUsd - completedUsd);
-    const completedBrl = completedUsd * usdToBrlRate;
-
-    const completedSeconds = completedProjectsForMonth.reduce(
-      (acc, p) => acc + getProjectTotalSeconds(p, boardCards, nowMs),
+    const completedBrl = completedBreakdowns.reduce(
+      (acc, item) => acc + item.breakdown.netBrl,
+      0
+    );
+    const completedSeconds = completedBreakdowns.reduce(
+      (acc, item) => acc + item.seconds,
       0
     );
 
     // Active projects currently in progress
-    const activeGrossUsd = activeProjects.reduce(
-      (acc, p) => acc + (Number(p.amountUsd) || 0),
+    const activeBreakdowns = activeProjects.map((p) => ({
+      project: p,
+      breakdown: getProjectPaymentBreakdown(
+        p,
+        usdToBrlRate,
+        monthlyUsdToBrlRates
+      ),
+      seconds: getProjectTotalSeconds(p, boardCards, nowMs),
+    }));
+
+    const activeGrossUsd = activeBreakdowns.reduce(
+      (acc, item) => acc + item.breakdown.grossUsd,
       0
     );
-    const activeUsd = activeProjects.reduce(
-      (acc, p) => acc + getProjectPaymentBreakdown(p, usdToBrlRate).netUsd,
+    const activeGrossBrl = activeBreakdowns.reduce(
+      (acc, item) => acc + item.breakdown.grossBrl,
+      0
+    );
+    const activeUsd = activeBreakdowns.reduce(
+      (acc, item) => acc + item.breakdown.netUsd,
       0
     );
     const activeFeeUsd = Math.max(0, activeGrossUsd - activeUsd);
-    const activeBrl = activeUsd * usdToBrlRate;
-
-    const activeSeconds = activeProjects.reduce(
-      (acc, p) => acc + getProjectTotalSeconds(p, boardCards, nowMs),
+    const activeBrl = activeBreakdowns.reduce(
+      (acc, item) => acc + item.breakdown.netBrl,
+      0
+    );
+    const activeSeconds = activeBreakdowns.reduce(
+      (acc, item) => acc + item.seconds,
       0
     );
 
@@ -552,31 +658,42 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     const totalHoursCompleted = completedSeconds / 3600;
     const totalHoursAll = totalSecondsInMonth / 3600;
 
-    // Average hourly rate ($/h and R$/h) using Net USD after payment fees:
+    // Average hourly rate ($/h and R$/h) using Net USD & locked BRL:
     let avgHourlyUsd = 0;
+    let avgHourlyBrl = 0;
     if (completedUsd > 0 && totalHoursCompleted > 0) {
       avgHourlyUsd = completedUsd / totalHoursCompleted;
+      avgHourlyBrl = completedBrl / totalHoursCompleted;
     } else if (totalHoursAll > 0) {
-      const projectsWithHoursUsd = [
-        ...completedProjectsForMonth,
-        ...activeProjects,
-      ]
-        .filter((p) => getProjectTotalSeconds(p, boardCards, nowMs) > 0)
-        .reduce(
-          (acc, p) => acc + getProjectPaymentBreakdown(p, usdToBrlRate).netUsd,
-          0
-        );
+      const itemsWithHours = [
+        ...completedBreakdowns,
+        ...activeBreakdowns,
+      ].filter((item) => item.seconds > 0);
+      const projectsWithHoursUsd = itemsWithHours.reduce(
+        (acc, item) => acc + item.breakdown.netUsd,
+        0
+      );
+      const projectsWithHoursBrl = itemsWithHours.reduce(
+        (acc, item) => acc + item.breakdown.netBrl,
+        0
+      );
       avgHourlyUsd = projectsWithHoursUsd / totalHoursAll;
+      avgHourlyBrl = projectsWithHoursBrl / totalHoursAll;
     }
-    const avgHourlyBrl = avgHourlyUsd * usdToBrlRate;
+
+    const hasLockedRates = completedBreakdowns.some(
+      (item) => item.breakdown.isRateLocked
+    );
 
     return {
       completedGrossUsd,
+      completedGrossBrl,
       completedFeeUsd,
       completedUsd,
       completedBrl,
       completedSeconds,
       activeGrossUsd,
+      activeGrossBrl,
       activeFeeUsd,
       activeUsd,
       activeBrl,
@@ -584,6 +701,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       totalSecondsInMonth,
       avgHourlyUsd,
       avgHourlyBrl,
+      hasLockedRates,
     };
   }, [
     completedProjectsForMonth,
@@ -591,6 +709,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     boardCards,
     nowMs,
     usdToBrlRate,
+    monthlyUsdToBrlRates,
   ]);
 
   const handlePrevMonth = () => {
@@ -875,11 +994,19 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
       {/* Financial & Hourly Rate Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        {/* Card 1: Ganhos no Mês (Concluídos - Líquido após Taxas PayPal/Wise) */}
+        {/* Card 1: Ganhos no Mês (Concluídos - Líquido + Bruto Intacto com Cotação Travada) */}
         <div className="p-4 rounded-2xl border border-emerald-500/35 bg-gradient-to-br from-emerald-950/35 via-[#0d091a]/90 to-[#0d091a]/90 shadow-lg">
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300/90">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300/90 flex items-center gap-1">
               Ganhos Líquidos ({formattedMonthLabel})
+              {monthlyMetrics.hasLockedRates && (
+                <span
+                  title="Valores em Reais travados na cotação da época (não mudam com variação do dólar)"
+                  className="inline-flex items-center text-cyan-300"
+                >
+                  <Lock className="w-2.5 h-2.5" />
+                </span>
+              )}
             </span>
             <DollarSign className="w-4 h-4 text-emerald-400" />
           </div>
@@ -894,10 +1021,13 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               {completedProjectsForMonth.length} concluído(s)
             </span>
           </div>
-          {monthlyMetrics.completedFeeUsd > 0 && (
-            <div className="mt-1 text-[10px] font-mono text-slate-400">
-              Bruto: {formatUsd(monthlyMetrics.completedGrossUsd)} • Taxas: -
-              {formatUsd(monthlyMetrics.completedFeeUsd)}
+          {monthlyMetrics.completedGrossUsd > 0 && (
+            <div className="mt-1 text-[10px] font-mono text-slate-300/90">
+              Bruto intacto: {formatUsd(monthlyMetrics.completedGrossUsd)} (
+              {formatBrl(monthlyMetrics.completedGrossBrl)})
+              {monthlyMetrics.completedFeeUsd > 0
+                ? ` • Taxas: -${formatUsd(monthlyMetrics.completedFeeUsd)}`
+                : ''}
             </div>
           )}
         </div>
@@ -1192,7 +1322,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               );
               const paymentInfo = getProjectPaymentBreakdown(
                 project,
-                usdToBrlRate
+                usdToBrlRate,
+                monthlyUsdToBrlRates
               );
               const hoursFloat = totalSecs / 3600;
               const effectiveUsdPerHour =
@@ -1620,7 +1751,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                               </span>
                               <span className="text-xs font-mono font-bold text-cyan-300">
                                 {effectiveUsdPerHour > 0
-                                  ? `${formatUsd(effectiveUsdPerHour)}/h (${formatBrl(effectiveUsdPerHour * usdToBrlRate)}/h)`
+                                  ? `${formatUsd(effectiveUsdPerHour)}/h (${formatBrl(effectiveUsdPerHour * paymentInfo.effectiveRate)}/h)`
                                   : '—'}
                               </span>
                             </div>
@@ -2017,7 +2148,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               );
               const paymentInfo = getProjectPaymentBreakdown(
                 project,
-                usdToBrlRate
+                usdToBrlRate,
+                monthlyUsdToBrlRates
               );
               const hoursFloat = totalSecs / 3600;
               const effectiveRateUsd =
@@ -2250,8 +2382,77 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                           </div>
                           {paymentInfo.feePercent > 0 && (
                             <div className="text-[9px] font-mono text-slate-400 mt-0.5">
-                              Bruto: {formatUsd(paymentInfo.grossUsd)} (-
+                              Bruto: {formatUsd(paymentInfo.grossUsd)} (
+                              {formatBrl(paymentInfo.grossBrl)}) (-
                               {paymentInfo.feePercent}%)
+                            </div>
+                          )}
+                          {paymentInfo.isRateLocked && (
+                            <div className="mt-0.5 flex items-center justify-end">
+                              {editingLockedRateProjectId === project.id &&
+                              !readOnly ? (
+                                <div className="flex items-center gap-1 bg-black/85 border border-cyan-400/50 rounded-lg px-1.5 py-0.5">
+                                  <span className="text-[9px] text-cyan-300 font-bold">
+                                    R$
+                                  </span>
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    min="0.1"
+                                    value={lockedRateInput}
+                                    onChange={(e) =>
+                                      setLockedRateInput(e.target.value)
+                                    }
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        saveLockedRate(project);
+                                      } else if (e.key === 'Escape') {
+                                        setEditingLockedRateProjectId(null);
+                                      }
+                                    }}
+                                    className="w-12 bg-transparent text-[10px] font-mono text-white focus:outline-none"
+                                    autoFocus
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => saveLockedRate(project)}
+                                    className="text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                                    title="Salvar cotação travada"
+                                  >
+                                    <Check className="w-2.5 h-2.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEditingLockedRateProjectId(null)
+                                    }
+                                    className="text-slate-400 hover:text-white cursor-pointer"
+                                  >
+                                    <X className="w-2.5 h-2.5" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={readOnly}
+                                  onClick={() =>
+                                    openEditLockedRate(
+                                      project,
+                                      paymentInfo.effectiveRate
+                                    )
+                                  }
+                                  className={`inline-flex items-center gap-0.5 text-[9px] font-mono text-cyan-300/85 hover:text-cyan-200 transition-colors ${
+                                    readOnly ? '' : 'cursor-pointer'
+                                  }`}
+                                  title="Cotação do dólar travada neste projeto (meses passados não mudam). Clique para ajustar manualmente se desejar."
+                                >
+                                  <Lock className="w-2.5 h-2.5" />
+                                  <span>
+                                    USD R$ {paymentInfo.effectiveRate.toFixed(2)}
+                                  </span>
+                                </button>
+                              )}
                             </div>
                           )}
                         </>

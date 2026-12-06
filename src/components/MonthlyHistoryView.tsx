@@ -21,6 +21,7 @@ import {
   Edit3,
   Check,
   X,
+  Lock,
 } from 'lucide-react';
 import { TaskCard, Board, WorkProject } from '../types';
 import { LABEL_CONFIG } from '../data/initialData';
@@ -43,6 +44,7 @@ interface MonthlyHistoryViewProps {
   projects?: WorkProject[];
   nowMs?: number;
   usdToBrlRate?: number;
+  monthlyUsdToBrlRates?: Record<string, number>;
   onRestoreCard: (cardId: string) => void;
   onDeleteCard: (cardId: string) => void;
   onUpdateProject?: (updated: WorkProject) => void;
@@ -88,6 +90,7 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
   projects = [],
   nowMs = Date.now(),
   usdToBrlRate = 5.8,
+  monthlyUsdToBrlRates,
   onRestoreCard,
   onDeleteCard,
   onUpdateProject,
@@ -141,10 +144,16 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
       targetYm,
       proj.completedAt
     );
+    const lockedRate =
+      proj.usdToBrlRate && proj.usdToBrlRate > 0
+        ? proj.usdToBrlRate
+        : (monthlyUsdToBrlRates && monthlyUsdToBrlRates[targetYm]) ||
+          usdToBrlRate;
     onUpdateProject({
       ...proj,
       status: 'completed',
       completedAt: nextCompletedAt,
+      usdToBrlRate: lockedRate,
     });
     setEditingMonthProjectId(null);
     setMovedMonthNotice({ title: proj.title, targetYm });
@@ -295,11 +304,31 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
         );
       });
 
-      const earnedUsd = mProjects.reduce(
-        (acc, p) => acc + getProjectPaymentBreakdown(p, usdToBrlRate).netUsd,
+      const mBreakdowns = mProjects.map((p) => ({
+        project: p,
+        breakdown: getProjectPaymentBreakdown(
+          p,
+          usdToBrlRate,
+          monthlyUsdToBrlRates
+        ),
+      }));
+
+      const earnedGrossUsd = mBreakdowns.reduce(
+        (acc, item) => acc + item.breakdown.grossUsd,
         0
       );
-      const earnedBrl = earnedUsd * usdToBrlRate;
+      const earnedGrossBrl = mBreakdowns.reduce(
+        (acc, item) => acc + item.breakdown.grossBrl,
+        0
+      );
+      const earnedUsd = mBreakdowns.reduce(
+        (acc, item) => acc + item.breakdown.netUsd,
+        0
+      );
+      const earnedBrl = mBreakdowns.reduce(
+        (acc, item) => acc + item.breakdown.netBrl,
+        0
+      );
 
       const projectSeconds = mProjects.reduce(
         (acc, p) => acc + getProjectTotalSeconds(p, allCards, nowMs),
@@ -312,14 +341,14 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
       const totalSeconds = projectSeconds > 0 ? projectSeconds : taskSeconds;
       const hoursFloat = totalSeconds / 3600;
       const avgHourlyUsd = hoursFloat > 0 ? earnedUsd / hoursFloat : 0;
-      const avgHourlyBrl = avgHourlyUsd * usdToBrlRate;
+      const avgHourlyBrl = hoursFloat > 0 ? earnedBrl / hoursFloat : 0;
 
       // Group clients for this month
       const clientMap = new Map<
         string,
         { clientName: string; count: number; totalUsd: number }
       >();
-      mProjects.forEach((p) => {
+      mBreakdowns.forEach(({ project: p, breakdown }) => {
         const cName = (p.clientName || 'Brody').trim() || 'Brody';
         const key = cName.toLowerCase();
         const existing = clientMap.get(key) || {
@@ -328,7 +357,7 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
           totalUsd: 0,
         };
         existing.count += 1;
-        existing.totalUsd += getProjectPaymentBreakdown(p, usdToBrlRate).netUsd;
+        existing.totalUsd += breakdown.netUsd;
         clientMap.set(key, existing);
       });
 
@@ -343,6 +372,8 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
         shortName: MONTH_SHORT_NAMES[mIdx],
         projects: mProjects,
         tasksCount: mCards.length,
+        earnedGrossUsd,
+        earnedGrossBrl,
         earnedUsd,
         earnedBrl,
         totalSeconds,
@@ -354,7 +385,7 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
 
     const maxMonthUsd = Math.max(...months.map((m) => m.earnedUsd), 1);
     const yearTotalUsd = months.reduce((acc, m) => acc + m.earnedUsd, 0);
-    const yearTotalBrl = yearTotalUsd * usdToBrlRate;
+    const yearTotalBrl = months.reduce((acc, m) => acc + m.earnedBrl, 0);
     const yearTotalProjects = months.reduce(
       (acc, m) => acc + m.projects.length,
       0
@@ -362,7 +393,8 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
     const yearTotalSeconds = months.reduce((acc, m) => acc + m.totalSeconds, 0);
     const yearAvgHourlyUsd =
       yearTotalSeconds > 0 ? yearTotalUsd / (yearTotalSeconds / 3600) : 0;
-    const yearAvgHourlyBrl = yearAvgHourlyUsd * usdToBrlRate;
+    const yearAvgHourlyBrl =
+      yearTotalSeconds > 0 ? yearTotalBrl / (yearTotalSeconds / 3600) : 0;
 
     const yearClientsSet = new Set<string>();
     months.forEach((m) =>
@@ -388,14 +420,18 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
     selectedYear,
     boardFilter,
     usdToBrlRate,
+    monthlyUsdToBrlRates,
   ]);
 
   const monthProjectStats = useMemo(() => {
-    const earnedUsd = monthCompletedProjects.reduce(
-      (acc, p) => acc + getProjectPaymentBreakdown(p, usdToBrlRate).netUsd,
-      0
+    const breakdowns = monthCompletedProjects.map((p) =>
+      getProjectPaymentBreakdown(p, usdToBrlRate, monthlyUsdToBrlRates)
     );
-    const earnedBrl = earnedUsd * usdToBrlRate;
+    const earnedGrossUsd = breakdowns.reduce((acc, b) => acc + b.grossUsd, 0);
+    const earnedGrossBrl = breakdowns.reduce((acc, b) => acc + b.grossBrl, 0);
+    const earnedUsd = breakdowns.reduce((acc, b) => acc + b.netUsd, 0);
+    const earnedBrl = breakdowns.reduce((acc, b) => acc + b.netBrl, 0);
+    const hasLockedRates = breakdowns.some((b) => b.isRateLocked);
     const projectSeconds = monthCompletedProjects.reduce(
       (acc, p) => acc + getProjectTotalSeconds(p, allCards, nowMs),
       0
@@ -403,10 +439,13 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
     const hoursForRate =
       projectSeconds > 0 ? projectSeconds / 3600 : totalMonthSeconds / 3600;
     const avgHourlyUsd = hoursForRate > 0 ? earnedUsd / hoursForRate : 0;
-    const avgHourlyBrl = avgHourlyUsd * usdToBrlRate;
+    const avgHourlyBrl = hoursForRate > 0 ? earnedBrl / hoursForRate : 0;
     return {
+      earnedGrossUsd,
+      earnedGrossBrl,
       earnedUsd,
       earnedBrl,
+      hasLockedRates,
       projectSeconds,
       avgHourlyUsd,
       avgHourlyBrl,
@@ -416,6 +455,7 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
     allCards,
     nowMs,
     usdToBrlRate,
+    monthlyUsdToBrlRates,
     totalMonthSeconds,
   ]);
 
@@ -449,8 +489,13 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
       lines.push(`PROJETOS CONCLUÍDOS NO MÊS (${monthCompletedProjects.length}):`);
       monthCompletedProjects.forEach((p) => {
         const pSecs = getProjectTotalSeconds(p, allCards, nowMs);
+        const pPay = getProjectPaymentBreakdown(
+          p,
+          usdToBrlRate,
+          monthlyUsdToBrlRates
+        );
         lines.push(
-          `  ★ ${p.title} [Cliente: ${p.clientName || 'Brody'}] — ${formatUsd(p.amountUsd || 0)} (${formatBrl((p.amountUsd || 0) * usdToBrlRate)}) | Horas no projeto: ${formatStopwatch(pSecs)}`
+          `  ★ ${p.title} [Cliente: ${p.clientName || 'Brody'}] — Líquido: ${formatUsd(pPay.netUsd)} (${formatBrl(pPay.netBrl)}) | Bruto: ${formatUsd(pPay.grossUsd)} (${formatBrl(pPay.grossBrl)}) | Cotação: R$ ${pPay.effectiveRate.toFixed(2)} | Horas no projeto: ${formatStopwatch(pSecs)}`
         );
       });
       lines.push('');
@@ -614,8 +659,16 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
           <div className="p-4 rounded-xl bg-emerald-950/25 border border-emerald-500/35 shadow-lg">
             <div className="flex items-center justify-between">
-              <span className="text-xs text-emerald-300 uppercase tracking-wider font-semibold">
+              <span className="text-xs text-emerald-300 uppercase tracking-wider font-semibold flex items-center gap-1">
                 Ganhos no Mês (USD + Convertido)
+                {monthProjectStats.hasLockedRates && (
+                  <span
+                    title="Valores em Reais travados na cotação da época (não mudam com variação do dólar)"
+                    className="inline-flex items-center text-cyan-300"
+                  >
+                    <Lock className="w-3 h-3" />
+                  </span>
+                )}
               </span>
               <DollarSign className="w-4 h-4 text-emerald-400" />
             </div>
@@ -625,9 +678,17 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
             <div className="text-xs font-mono font-bold text-emerald-200/90 mt-0.5">
               {formatBrl(monthProjectStats.earnedBrl)}{' '}
               <span className="text-[10px] text-slate-400 font-sans">
-                (US$ 1 = R$ {usdToBrlRate.toFixed(2)})
+                {monthProjectStats.hasLockedRates
+                  ? '(Cotação travada do mês)'
+                  : `(US$ 1 = R$ ${usdToBrlRate.toFixed(2)})`}
               </span>
             </div>
+            {monthProjectStats.earnedGrossUsd > 0 && (
+              <div className="text-[10px] font-mono text-slate-300/90 mt-1">
+                Bruto intacto: {formatUsd(monthProjectStats.earnedGrossUsd)} (
+                {formatBrl(monthProjectStats.earnedGrossBrl)})
+              </div>
+            )}
           </div>
 
           <div className="p-4 rounded-xl bg-cyan-950/25 border border-cyan-500/35 shadow-lg">
@@ -993,7 +1054,8 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
                           );
                           const pPayment = getProjectPaymentBreakdown(
                             p,
-                            usdToBrlRate
+                            usdToBrlRate,
+                            monthlyUsdToBrlRates
                           );
                           return (
                             <div
@@ -1090,7 +1152,8 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
               const pSecs = getProjectTotalSeconds(proj, allCards, nowMs);
               const paymentInfo = getProjectPaymentBreakdown(
                 proj,
-                usdToBrlRate
+                usdToBrlRate,
+                monthlyUsdToBrlRates
               );
               const pHours = pSecs / 3600;
               const pRateUsd =
@@ -1225,8 +1288,20 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
                         </div>
                         {paymentInfo.feePercent > 0 && (
                           <div className="text-[9px] font-mono text-slate-400 mt-0.5">
-                            Bruto: {formatUsd(paymentInfo.grossUsd)} (-
+                            Bruto: {formatUsd(paymentInfo.grossUsd)} (
+                            {formatBrl(paymentInfo.grossBrl)}) (-
                             {paymentInfo.feePercent}%)
+                          </div>
+                        )}
+                        {paymentInfo.isRateLocked && (
+                          <div
+                            className="inline-flex items-center justify-end gap-0.5 text-[9px] font-mono text-cyan-300/85 mt-0.5"
+                            title="Cotação do dólar travada neste projeto para que meses passados não mudem"
+                          >
+                            <Lock className="w-2.5 h-2.5" />
+                            <span>
+                              USD R$ {paymentInfo.effectiveRate.toFixed(2)}
+                            </span>
                           </div>
                         )}
                       </>

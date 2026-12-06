@@ -46,6 +46,7 @@ import {
   formatShortDatePt,
   formatStopwatch,
   getBrasiliaNow,
+  getBrasiliaYearMonth,
   getCurrentTime24h,
   getDayPeriodKey,
   getLiveElapsedSeconds,
@@ -741,32 +742,52 @@ export default function App() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
       () => {}
     );
-    updateState((prev) => ({
-      ...prev,
-      projects: (prev.projects || []).map((p) =>
-        p.id === projectId
-          ? {
-              ...p,
-              status: 'completed',
-              completedAt: new Date().toISOString(),
-            }
-          : p
-      ),
-    }));
+    const currentYm = getBrasiliaYearMonth();
+    updateState((prev) => {
+      const currentRate =
+        prev.themeColors?.usdToBrlRate ||
+        DEFAULT_THEME_COLORS.usdToBrlRate ||
+        5.8;
+      return {
+        ...prev,
+        themeColors: {
+          ...(prev.themeColors || DEFAULT_THEME_COLORS),
+          monthlyUsdToBrlRates: {
+            ...(prev.themeColors?.monthlyUsdToBrlRates || {}),
+            [currentYm]: currentRate,
+          },
+        },
+        projects: (prev.projects || []).map((p) =>
+          p.id === projectId
+            ? {
+                ...p,
+                status: 'completed',
+                completedAt: new Date().toISOString(),
+                usdToBrlRate:
+                  p.usdToBrlRate && p.usdToBrlRate > 0
+                    ? p.usdToBrlRate
+                    : currentRate,
+              }
+            : p
+        ),
+      };
+    });
   };
 
   const handleRestoreProject = (projectId: string) => {
+    const currentYm = getBrasiliaYearMonth();
     updateState((prev) => ({
       ...prev,
-      projects: (prev.projects || []).map((p) =>
-        p.id === projectId
-          ? {
-              ...p,
-              status: 'active',
-              completedAt: undefined,
-            }
-          : p
-      ),
+      projects: (prev.projects || []).map((p) => {
+        if (p.id !== projectId) return p;
+        const createdYm = (p.createdAt || '').slice(0, 7) || currentYm;
+        return {
+          ...p,
+          status: 'active',
+          completedAt: undefined,
+          usdToBrlRate: createdYm >= currentYm ? undefined : p.usdToBrlRate,
+        };
+      }),
     }));
   };
 
@@ -812,18 +833,56 @@ export default function App() {
   const handleUpdateThemeColors = (nextTheme: ThemeColors) => {
     updateState((prev) => ({
       ...prev,
-      themeColors: nextTheme,
+      themeColors: {
+        ...(prev.themeColors || DEFAULT_THEME_COLORS),
+        ...nextTheme,
+        monthlyUsdToBrlRates:
+          nextTheme.monthlyUsdToBrlRates ??
+          prev.themeColors?.monthlyUsdToBrlRates,
+      },
     }));
   };
 
   const handleUpdateUsdToBrlRate = (rate: number) => {
-    updateState((prev) => ({
-      ...prev,
-      themeColors: {
-        ...(prev.themeColors || DEFAULT_THEME_COLORS),
-        usdToBrlRate: rate,
-      },
-    }));
+    const currentYm = getBrasiliaYearMonth();
+    updateState((prev) => {
+      const prevRate =
+        prev.themeColors?.usdToBrlRate ||
+        DEFAULT_THEME_COLORS.usdToBrlRate ||
+        5.8;
+      const existingMonthly = prev.themeColors?.monthlyUsdToBrlRates || {};
+      const nextMonthly: Record<string, number> = {
+        ...existingMonthly,
+        [currentYm]: rate,
+      };
+      const frozenProjects = (prev.projects || []).map((p) => {
+        if (p.usdToBrlRate && p.usdToBrlRate > 0) return p;
+        const pYm = getProjectMonthKey(p);
+        if (p.status === 'completed' || pYm < currentYm) {
+          const historicalRate =
+            existingMonthly[pYm] && existingMonthly[pYm] > 0
+              ? existingMonthly[pYm]
+              : prevRate;
+          if (!nextMonthly[pYm]) {
+            nextMonthly[pYm] = historicalRate;
+          }
+          return {
+            ...p,
+            usdToBrlRate: historicalRate,
+          };
+        }
+        return p;
+      });
+      return {
+        ...prev,
+        projects: frozenProjects,
+        themeColors: {
+          ...(prev.themeColors || DEFAULT_THEME_COLORS),
+          usdToBrlRate: rate,
+          monthlyUsdToBrlRates: nextMonthly,
+        },
+      };
+    });
   };
 
   const handleMoveCardToDate = (cardId: string, targetIsoDate: string) => {
@@ -1170,7 +1229,7 @@ export default function App() {
   const handleManualOtaCheck = async () => {
     try {
       if (__DEV__ || !Updates.isEnabled) {
-        Alert.alert('Neon v1.5.8', 'Você já está na versão mais recente (v1.5.8).');
+        Alert.alert('Neon v1.5.9', 'Você já está na versão mais recente (v1.5.9).');
         return;
       }
       const update = await Updates.checkForUpdateAsync();
@@ -1183,14 +1242,14 @@ export default function App() {
         await Updates.reloadAsync();
       } else {
         Alert.alert(
-          'Neon v1.5.8 Atualizado',
+          'Neon v1.5.9 Atualizado',
           'Seu aplicativo já está na versão mais recente!'
         );
       }
     } catch {
       Alert.alert(
-        'Neon v1.5.8',
-        'Versão atual: v1.5.8 (Sincronizada com PC).'
+        'Neon v1.5.9',
+        'Versão atual: v1.5.9 (Sincronizada com PC).'
       );
     }
   };
@@ -1312,7 +1371,7 @@ export default function App() {
               { borderColor: `${primaryColor}55` },
             ]}
           >
-            <Text style={styles.versionPillText}>v1.5.8</Text>
+            <Text style={styles.versionPillText}>v1.5.9</Text>
           </Pressable>
 
           <Pressable
@@ -1371,6 +1430,7 @@ export default function App() {
           usdToBrlRate={
             themeColors.usdToBrlRate || DEFAULT_THEME_COLORS.usdToBrlRate || 5.8
           }
+          monthlyUsdToBrlRates={themeColors.monthlyUsdToBrlRates}
           themeColors={themeColors}
           onUpdateUsdToBrlRate={handleUpdateUsdToBrlRate}
           onAddClient={handleAddClient}
@@ -2015,6 +2075,7 @@ export default function App() {
           usdToBrlRate={
             themeColors.usdToBrlRate || DEFAULT_THEME_COLORS.usdToBrlRate || 5.8
           }
+          monthlyUsdToBrlRates={themeColors.monthlyUsdToBrlRates}
           themeColors={themeColors}
           onSelectCard={(id) => setSelectedCardId(id)}
           onRestoreCard={handleCompleteCard}

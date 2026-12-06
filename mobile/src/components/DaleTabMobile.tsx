@@ -62,6 +62,7 @@ interface DaleTabMobileProps {
   projects: WorkProject[];
   nowMs: number;
   usdToBrlRate: number;
+  monthlyUsdToBrlRates?: Record<string, number>;
   themeColors: ThemeColors;
   onSelectCard: (cardId: string) => void;
   onRestoreCard: (cardId: string) => void;
@@ -85,6 +86,7 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
 }) => {
   const primaryColor = themeColors.primaryColor || '#a855f7';
   const secondaryColor = themeColors.secondaryColor || '#06b6d4';
+  const monthlyUsdToBrlRates = themeColors.monthlyUsdToBrlRates;
 
   const currentMonthKey = getBrasiliaYearMonth();
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthKey);
@@ -133,10 +135,16 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
   ) => {
     const mm = String(monthIndex0 + 1).padStart(2, '0');
     const targetYm = `${monthPickerYear}-${mm}`;
+    const lockedRate =
+      proj.usdToBrlRate && proj.usdToBrlRate > 0
+        ? proj.usdToBrlRate
+        : (monthlyUsdToBrlRates && monthlyUsdToBrlRates[targetYm]) ||
+          usdToBrlRate;
     onUpdateProject({
       ...proj,
       status: 'completed',
       completedAt: buildCompletedAtForYearMonth(targetYm, proj.completedAt),
+      usdToBrlRate: lockedRate,
     });
     setEditingMonthProjectId(null);
     setMovedMonthNotice({ title: proj.title, targetYm });
@@ -226,11 +234,14 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
   }, [projects, selectedMonth, boardFilter]);
 
   const monthProjectStats = useMemo(() => {
-    const earnedUsd = monthCompletedProjects.reduce(
-      (acc, p) => acc + getProjectPaymentBreakdown(p, usdToBrlRate).netUsd,
-      0
+    const breakdowns = monthCompletedProjects.map((p) =>
+      getProjectPaymentBreakdown(p, usdToBrlRate, monthlyUsdToBrlRates)
     );
-    const earnedBrl = earnedUsd * usdToBrlRate;
+    const earnedGrossUsd = breakdowns.reduce((acc, b) => acc + b.grossUsd, 0);
+    const earnedGrossBrl = breakdowns.reduce((acc, b) => acc + b.grossBrl, 0);
+    const earnedUsd = breakdowns.reduce((acc, b) => acc + b.netUsd, 0);
+    const earnedBrl = breakdowns.reduce((acc, b) => acc + b.netBrl, 0);
+    const hasLockedRates = breakdowns.some((b) => b.isRateLocked);
     const projectSeconds = monthCompletedProjects.reduce(
       (acc, p) => acc + getProjectTotalSeconds(p, allCards, nowMs),
       0
@@ -238,10 +249,13 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
     const hoursForRate =
       projectSeconds > 0 ? projectSeconds / 3600 : totalMonthSeconds / 3600;
     const avgHourlyUsd = hoursForRate > 0 ? earnedUsd / hoursForRate : 0;
-    const avgHourlyBrl = avgHourlyUsd * usdToBrlRate;
+    const avgHourlyBrl = hoursForRate > 0 ? earnedBrl / hoursForRate : 0;
     return {
+      earnedGrossUsd,
+      earnedGrossBrl,
       earnedUsd,
       earnedBrl,
+      hasLockedRates,
       projectSeconds,
       avgHourlyUsd,
       avgHourlyBrl,
@@ -251,6 +265,7 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
     allCards,
     nowMs,
     usdToBrlRate,
+    monthlyUsdToBrlRates,
     totalMonthSeconds,
   ]);
 
@@ -280,11 +295,23 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
         );
       });
 
-      const earnedUsd = mProjects.reduce(
-        (acc, p) => acc + getProjectPaymentBreakdown(p, usdToBrlRate).netUsd,
+      const mBreakdowns = mProjects.map((p) => ({
+        project: p,
+        breakdown: getProjectPaymentBreakdown(
+          p,
+          usdToBrlRate,
+          monthlyUsdToBrlRates
+        ),
+      }));
+
+      const earnedUsd = mBreakdowns.reduce(
+        (acc, item) => acc + item.breakdown.netUsd,
         0
       );
-      const earnedBrl = earnedUsd * usdToBrlRate;
+      const earnedBrl = mBreakdowns.reduce(
+        (acc, item) => acc + item.breakdown.netBrl,
+        0
+      );
 
       const projectSeconds = mProjects.reduce(
         (acc, p) => acc + getProjectTotalSeconds(p, allCards, nowMs),
@@ -297,13 +324,13 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
       const totalSeconds = projectSeconds > 0 ? projectSeconds : taskSeconds;
       const hoursFloat = totalSeconds / 3600;
       const avgHourlyUsd = hoursFloat > 0 ? earnedUsd / hoursFloat : 0;
-      const avgHourlyBrl = avgHourlyUsd * usdToBrlRate;
+      const avgHourlyBrl = hoursFloat > 0 ? earnedBrl / hoursFloat : 0;
 
       const clientMap = new Map<
         string,
         { clientName: string; count: number; totalUsd: number }
       >();
-      mProjects.forEach((p) => {
+      mBreakdowns.forEach(({ project: p, breakdown }) => {
         const cName = (p.clientName || 'Brody').trim() || 'Brody';
         const key = cName.toLowerCase();
         const existing = clientMap.get(key) || {
@@ -312,7 +339,7 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
           totalUsd: 0,
         };
         existing.count += 1;
-        existing.totalUsd += getProjectPaymentBreakdown(p, usdToBrlRate).netUsd;
+        existing.totalUsd += breakdown.netUsd;
         clientMap.set(key, existing);
       });
 
@@ -338,7 +365,7 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
 
     const maxMonthUsd = Math.max(...months.map((m) => m.earnedUsd), 1);
     const yearTotalUsd = months.reduce((acc, m) => acc + m.earnedUsd, 0);
-    const yearTotalBrl = yearTotalUsd * usdToBrlRate;
+    const yearTotalBrl = months.reduce((acc, m) => acc + m.earnedBrl, 0);
     const yearTotalProjects = months.reduce(
       (acc, m) => acc + m.projects.length,
       0
@@ -346,7 +373,8 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
     const yearTotalSeconds = months.reduce((acc, m) => acc + m.totalSeconds, 0);
     const yearAvgHourlyUsd =
       yearTotalSeconds > 0 ? yearTotalUsd / (yearTotalSeconds / 3600) : 0;
-    const yearAvgHourlyBrl = yearAvgHourlyUsd * usdToBrlRate;
+    const yearAvgHourlyBrl =
+      yearTotalSeconds > 0 ? yearTotalBrl / (yearTotalSeconds / 3600) : 0;
 
     const yearClientsSet = new Set<string>();
     months.forEach((m) =>
@@ -372,6 +400,7 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
     selectedYear,
     boardFilter,
     usdToBrlRate,
+    monthlyUsdToBrlRates,
   ]);
 
   const openEditValue = (proj: WorkProject) => {
@@ -793,7 +822,11 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
                 ) : (
                   inspectedMonth.projects.map((p) => {
                     const pSecs = getProjectTotalSeconds(p, allCards, nowMs);
-                    const pPay = getProjectPaymentBreakdown(p, usdToBrlRate);
+                    const pPay = getProjectPaymentBreakdown(
+                      p,
+                      usdToBrlRate,
+                      monthlyUsdToBrlRates
+                    );
                     return (
                       <View key={p.id} style={styles.inspectedProjRow}>
                         <View style={{ flex: 1, paddingRight: 8 }}>
@@ -839,7 +872,7 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
           ]}
         >
           <Text style={[styles.kpiLabel, { color: '#6ee7b7' }]}>
-            GANHOS NO MÊS
+            GANHOS NO MÊS {monthProjectStats.hasLockedRates ? '🔒' : ''}
           </Text>
           <Text style={[styles.kpiMainValue, { color: '#34d399' }]}>
             {formatUsd(monthProjectStats.earnedUsd)}
@@ -847,6 +880,12 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
           <Text style={styles.kpiSubValue}>
             {formatBrl(monthProjectStats.earnedBrl)}
           </Text>
+          {monthProjectStats.earnedGrossUsd > 0 && (
+            <Text style={{ color: '#94a3b8', fontSize: 9.5, marginTop: 2 }}>
+              Bruto: {formatUsd(monthProjectStats.earnedGrossUsd)} (
+              {formatBrl(monthProjectStats.earnedGrossBrl)})
+            </Text>
+          )}
         </View>
 
         <View
@@ -954,7 +993,11 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
           </Text>
           {monthCompletedProjects.map((proj) => {
             const pSecs = getProjectTotalSeconds(proj, allCards, nowMs);
-            const pPay = getProjectPaymentBreakdown(proj, usdToBrlRate);
+            const pPay = getProjectPaymentBreakdown(
+              proj,
+              usdToBrlRate,
+              monthlyUsdToBrlRates
+            );
             const pHours = pSecs / 3600;
             const pRateUsd = pHours > 0 ? pPay.netUsd / pHours : 0;
 
@@ -1095,7 +1138,13 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
                       </Text>
                       {pPay.method && pPay.grossUsd > 0 && (
                         <Text style={{ color: '#94a3b8', fontSize: 9, marginTop: 1 }}>
-                          Bruto: {formatUsd(pPay.grossUsd)} (-{pPay.feePercent}%)
+                          Bruto: {formatUsd(pPay.grossUsd)} (
+                          {formatBrl(pPay.grossBrl)}) (-{pPay.feePercent}%)
+                        </Text>
+                      )}
+                      {pPay.isRateLocked && (
+                        <Text style={{ color: '#67e8f9', fontSize: 9, marginTop: 1 }}>
+                          🔒 USD R$ {pPay.effectiveRate.toFixed(2)}
                         </Text>
                       )}
                     </>

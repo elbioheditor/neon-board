@@ -1225,32 +1225,53 @@ export function App() {
 
   const handleCompleteProject = (projectId: string) => {
     fireNeonConfetti();
-    updateState((prev) => ({
-      ...prev,
-      projects: (prev.projects || []).map((p) =>
-        p.id === projectId
-          ? {
-              ...p,
-              status: 'completed',
-              completedAt: new Date().toISOString(),
-            }
-          : p
-      ),
-    }));
+    const currentYm = getBrasiliaYearMonth();
+    updateState((prev) => {
+      const currentRate =
+        prev.themeColors?.usdToBrlRate ||
+        DEFAULT_THEME_COLORS.usdToBrlRate ||
+        5.8;
+      return {
+        ...prev,
+        themeColors: {
+          ...(prev.themeColors || DEFAULT_THEME_COLORS),
+          monthlyUsdToBrlRates: {
+            ...(prev.themeColors?.monthlyUsdToBrlRates || {}),
+            [currentYm]: currentRate,
+          },
+        },
+        projects: (prev.projects || []).map((p) =>
+          p.id === projectId
+            ? {
+                ...p,
+                status: 'completed',
+                completedAt: new Date().toISOString(),
+                usdToBrlRate:
+                  p.usdToBrlRate && p.usdToBrlRate > 0
+                    ? p.usdToBrlRate
+                    : currentRate,
+              }
+            : p
+        ),
+      };
+    });
   };
 
   const handleRestoreProject = (projectId: string) => {
+    const currentYm = getBrasiliaYearMonth();
     updateState((prev) => ({
       ...prev,
-      projects: (prev.projects || []).map((p) =>
-        p.id === projectId
-          ? {
-              ...p,
-              status: 'active',
-              completedAt: undefined,
-            }
-          : p
-      ),
+      projects: (prev.projects || []).map((p) => {
+        if (p.id !== projectId) return p;
+        const createdYm = (p.createdAt || '').slice(0, 7) || currentYm;
+        return {
+          ...p,
+          status: 'active',
+          completedAt: undefined,
+          // Active projects in current/future months follow the live rate again; past months keep their locked rate
+          usdToBrlRate: createdYm >= currentYm ? undefined : p.usdToBrlRate,
+        };
+      }),
     }));
   };
 
@@ -1268,18 +1289,58 @@ export function App() {
     applyThemeColorsToDocument(nextTheme);
     updateState((prev) => ({
       ...prev,
-      themeColors: nextTheme,
+      themeColors: {
+        ...(prev.themeColors || DEFAULT_THEME_COLORS),
+        ...nextTheme,
+        monthlyUsdToBrlRates:
+          nextTheme.monthlyUsdToBrlRates ??
+          prev.themeColors?.monthlyUsdToBrlRates,
+      },
     }));
   };
 
   const handleUpdateUsdToBrlRate = (rate: number) => {
-    updateState((prev) => ({
-      ...prev,
-      themeColors: {
-        ...(prev.themeColors || DEFAULT_THEME_COLORS),
-        usdToBrlRate: rate,
-      },
-    }));
+    const currentYm = getBrasiliaYearMonth();
+    updateState((prev) => {
+      const prevRate =
+        prev.themeColors?.usdToBrlRate ||
+        DEFAULT_THEME_COLORS.usdToBrlRate ||
+        5.8;
+      const existingMonthly = prev.themeColors?.monthlyUsdToBrlRates || {};
+      const nextMonthly: Record<string, number> = {
+        ...existingMonthly,
+        [currentYm]: rate,
+      };
+      // Freeze the previous exchange rate on all completed or past-month projects that don't have a locked rate yet,
+      // ensuring historical months' BRL values NEVER change when the dollar fluctuates!
+      const frozenProjects = (prev.projects || []).map((p) => {
+        if (p.usdToBrlRate && p.usdToBrlRate > 0) return p;
+        const pYm = getProjectMonthKey(p);
+        if (p.status === 'completed' || pYm < currentYm) {
+          const historicalRate =
+            existingMonthly[pYm] && existingMonthly[pYm] > 0
+              ? existingMonthly[pYm]
+              : prevRate;
+          if (!nextMonthly[pYm]) {
+            nextMonthly[pYm] = historicalRate;
+          }
+          return {
+            ...p,
+            usdToBrlRate: historicalRate,
+          };
+        }
+        return p;
+      });
+      return {
+        ...prev,
+        projects: frozenProjects,
+        themeColors: {
+          ...(prev.themeColors || DEFAULT_THEME_COLORS),
+          usdToBrlRate: rate,
+          monthlyUsdToBrlRates: nextMonthly,
+        },
+      };
+    });
   };
 
   const handleDeleteCard = (cardId: string) => {
@@ -2257,7 +2318,7 @@ export function App() {
   const isDraggingAnything = Boolean(draggedCardId || draggedListId);
   const isDidiUser = Boolean(currentUserProfile?.username?.toLowerCase().includes('didi'));
   const appBrandName = isDidiUser ? 'SHADOWJOKER' : (window.neonDesktop?.brandName || 'NEON');
-  const appVersion = window.neonDesktop?.version || '1.5.8';
+  const appVersion = window.neonDesktop?.version || '1.5.9';
 
   if (isCheckingAuth || isSyncingUserData) {
     return (
@@ -2792,6 +2853,7 @@ export function App() {
                   DEFAULT_THEME_COLORS.usdToBrlRate ||
                   5.8
                 }
+                monthlyUsdToBrlRates={state.themeColors?.monthlyUsdToBrlRates}
                 onUpdateUsdToBrlRate={handleUpdateUsdToBrlRate}
                 onAddClient={handleAddClient}
                 onDeleteClient={handleDeleteClient}
@@ -3494,6 +3556,7 @@ export function App() {
                 DEFAULT_THEME_COLORS.usdToBrlRate ||
                 5.8
               }
+              monthlyUsdToBrlRates={state.themeColors?.monthlyUsdToBrlRates}
               onRestoreCard={handleRestoreCard}
               onDeleteCard={handleDeleteCard}
               onUpdateProject={handleUpdateProject}

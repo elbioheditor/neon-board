@@ -72,6 +72,7 @@ export interface WorkProject {
   clientName: string; // Required client name (e.g. "Brody")
   description?: string;
   amountUsd: number;
+  usdToBrlRate?: number; // Locked USD->BRL exchange rate when project is completed/from past month
   paymentMethod?: ProjectPaymentMethod; // 'paypal' (6.4% fee) or 'wise' (0.33% fee)
   order?: number;
   status: 'active' | 'completed';
@@ -86,6 +87,7 @@ export interface ThemeColors {
   secondaryColor: string;
   backgroundColor: string;
   usdToBrlRate?: number;
+  monthlyUsdToBrlRates?: Record<string, number>; // Historical USD->BRL rate per "YYYY-MM"
 }
 
 export interface BoardList {
