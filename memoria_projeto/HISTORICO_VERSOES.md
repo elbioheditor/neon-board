@@ -1,5 +1,10 @@
 # Histórico de Versões e Atualizações — NEON
 
+## v1.5.8 (2026-12-06)
+- **Mudar o Mês de Finalização de Projetos (`📅 Mudar Mês`)**:
+  - Adicionado botão **`📅 Mudar Mês`** em todos os projetos concluídos (tanto na aba **Projetos** quanto na aba **Dale**, no PC e no Mobile) com seletor rápido de **Ano (`◀ 2026 ▶`)** e **12 Meses (`Jan` a `Dez`)**, permitindo corrigir o mês de conclusão caso o usuário tenha esquecido de marcar o projeto como feito na virada do mês.
+  - Adicionado também o botão **`📅`** ao lado de **`Concluir Projeto`** nos projetos ativos para já finalizar o projeto diretamente no mês escolhido (ex.: mês passado), atualizando automaticamente o total do mês, a hora média (`$/h`), o **Dale** e o gráfico anual **`Graphs`**, além de um aviso rápido com atalho **"Ver <Mês>"**.
+
 ## v1.5.7 (2026-11-23)
 - **Função de Adicionar / Ajustar Horas e Minutos Diretamente nas Tarefas (`+ Tempo` / `+ Horas / Minutos`)**:
   - Caso o usuário tenha pausado e esquecido de despausar o cronômetro de uma tarefa, agora é possível adicionar (ou subtrair/definir) horas e minutos diretamente na tarefa — tanto pelo botão **`+ Tempo` / `+⏱`** no próprio card do Board (via popover flutuante em Portal) quanto pelo botão **`+ Horas / Minutos`** dentro do modal de detalhes da tarefa (PC e Mobile).

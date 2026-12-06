@@ -1170,7 +1170,7 @@ export default function App() {
   const handleManualOtaCheck = async () => {
     try {
       if (__DEV__ || !Updates.isEnabled) {
-        Alert.alert('Neon v1.5.7', 'Você já está na versão mais recente (v1.5.7).');
+        Alert.alert('Neon v1.5.8', 'Você já está na versão mais recente (v1.5.8).');
         return;
       }
       const update = await Updates.checkForUpdateAsync();
@@ -1183,14 +1183,14 @@ export default function App() {
         await Updates.reloadAsync();
       } else {
         Alert.alert(
-          'Neon v1.5.7 Atualizado',
+          'Neon v1.5.8 Atualizado',
           'Seu aplicativo já está na versão mais recente!'
         );
       }
     } catch {
       Alert.alert(
-        'Neon v1.5.7',
-        'Versão atual: v1.5.7 (Sincronizada com PC).'
+        'Neon v1.5.8',
+        'Versão atual: v1.5.8 (Sincronizada com PC).'
       );
     }
   };
@@ -1312,7 +1312,7 @@ export default function App() {
               { borderColor: `${primaryColor}55` },
             ]}
           >
-            <Text style={styles.versionPillText}>v1.5.7</Text>
+            <Text style={styles.versionPillText}>v1.5.8</Text>
           </Pressable>
 
           <Pressable

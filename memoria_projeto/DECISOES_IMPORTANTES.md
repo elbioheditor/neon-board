@@ -64,8 +64,9 @@
     4. Lista dos **projetos feitos** naquele mês com título, cliente, tempo e valor.
 - **Edição Direta do Valor em Dólar (`$ USD`) de Qualquer Projeto (Ativo ou Concluído):**
   - O usuário pode alterar o valor (`amountUsd`) de qualquer projeto (tanto nos **Projetos Ativos** quanto nos **Projetos Concluídos no Mês** e na aba **Dale**) clicando diretamente no badge de valor **`$XX.XX ✏️`** ou em **`Mudar Valor ($)`**.
-- **Conclusão Arrastando para Baixo:**
-  - Quando o usuário termina um projeto na aba **Projetos**, ele pode **arrastar o card do projeto para a barra inferior da tela** (zona verde de conclusão, igual ao Board) para finalizar o projeto no mês.
+- **Conclusão Arrastando para Baixo e Alteração do Mês de Conclusão (`Mudar Mês`):**
+  - Quando o usuário termina um projeto na aba **Projetos**, ele pode **arrastar o card do projeto para a barra inferior da tela** (zona verde de conclusão, igual ao Board) ou clicar em **Concluir Projeto** para finalizar o projeto no mês.
+  - **Mudar o Mês de Finalização (`📅 Mudar Mês`):** Caso o usuário esqueça de marcar um projeto como concluído no mês correto, ele pode mudar livremente o **mês e ano** em que o projeto foi finalizado — tanto clicando no botão **`📅 Mudar Mês`** em qualquer projeto concluído (nas abas **Projetos** e **Dale**, no PC e no Mobile) quanto clicando no ícone **`📅`** ao lado de **Concluir Projeto** em um projeto ativo para concluí-lo diretamente em um mês anterior/específico. Ao mudar o mês, `completedAt` é atualizado (`buildCompletedAtForYearMonth`), recalculando automaticamente os ganhos do mês, a hora média (`$/h`), o **Dale** e o gráfico anual **`Graphs`**.
 - **Sistema Financeiro (`USD $` + Conversão `BRL R$`), Forma de Pagamento (`Wise 0.33%` vs `PayPal 6.4%`) e Hora Média:**
   - Todo projeto permite selecionar ou alternar com 1 clique por qual **Forma de Pagamento** foi ou será pago: **`🟢 Wise (-0.33%)`** ou **`🔵 PayPal (-6.4%)`** (`paymentMethod?: 'paypal' | 'wise'`).
   - O sistema desconta automaticamente a taxa escolhida (`6.4%` no PayPal ou `0.33%` na Wise) para mostrar o **Valor Líquido** em Dólares (`$`) e Reais (`R$`), além de exibir o valor `Bruto` e o percentual de taxa descontado (`-6.4%` / `-0.33%`).

@@ -104,6 +104,50 @@ export function getProjectMonthKey(project: WorkProject): string {
   return (project.createdAt || '').slice(0, 7) || getBrasiliaYearMonth();
 }
 
+export function buildCompletedAtForYearMonth(
+  yearMonth: string,
+  previousIso?: string
+): string {
+  const [yStr, mStr] = yearMonth.split('-');
+  const y = parseInt(yStr, 10);
+  const m = parseInt(mStr, 10);
+  if (isNaN(y) || isNaN(m) || m < 1 || m > 12) {
+    return new Date().toISOString();
+  }
+  const prevDay = previousIso ? parseInt(previousIso.slice(8, 10), 10) : 15;
+  const maxDayInMonth = new Date(y, m, 0).getDate();
+  const safeDay = Math.min(
+    maxDayInMonth,
+    Math.max(1, isNaN(prevDay) ? 15 : prevDay)
+  );
+  return `${y}-${String(m).padStart(2, '0')}-${String(safeDay).padStart(
+    2,
+    '0'
+  )}T15:00:00.000Z`;
+}
+
+export const MONTH_SHORT_NAMES_PT = [
+  'Jan',
+  'Fev',
+  'Mar',
+  'Abr',
+  'Mai',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Set',
+  'Out',
+  'Nov',
+  'Dez',
+];
+
+export function formatYearMonthPt(yearMonth: string, short = false): string {
+  const [yStr, mStr] = yearMonth.split('-');
+  const mIdx = (parseInt(mStr, 10) || 1) - 1;
+  const list = short ? MONTH_SHORT_NAMES_PT : MONTH_NAMES_PT;
+  return `${list[mIdx] || mStr} ${yStr}`;
+}
+
 const PROJECT_COLORS = [
   '#a855f7',
   '#06b6d4',
@@ -215,6 +259,167 @@ export const ProjectsTabMobile: React.FC<ProjectsTabMobileProps> = ({
     string | null
   >(null);
   const [valueInputUsd, setValueInputUsd] = useState('');
+
+  // Change completion month state (completed projects & active projects concluding into a past/chosen month)
+  const [editingMonthProjectId, setEditingMonthProjectId] = useState<
+    string | null
+  >(null);
+  const [monthPickerYear, setMonthPickerYear] = useState<number>(
+    () =>
+      parseInt(getBrasiliaYearMonth().slice(0, 4), 10) ||
+      new Date().getFullYear()
+  );
+  const [movedMonthNotice, setMovedMonthNotice] = useState<{
+    title: string;
+    targetYm: string;
+  } | null>(null);
+
+  const openMonthPicker = (project: WorkProject) => {
+    if (editingMonthProjectId === project.id) {
+      setEditingMonthProjectId(null);
+      return;
+    }
+    const baseYm =
+      project.status === 'completed'
+        ? getProjectMonthKey(project)
+        : selectedYearMonth;
+    setMonthPickerYear(
+      parseInt(baseYm.slice(0, 4), 10) || new Date().getFullYear()
+    );
+    setEditingMonthProjectId(project.id);
+  };
+
+  const handleSelectCompletionMonth = (
+    project: WorkProject,
+    monthIndex0: number
+  ) => {
+    const mm = String(monthIndex0 + 1).padStart(2, '0');
+    const targetYm = `${monthPickerYear}-${mm}`;
+    onUpdateProject({
+      ...project,
+      status: 'completed',
+      completedAt: buildCompletedAtForYearMonth(targetYm, project.completedAt),
+    });
+    setEditingMonthProjectId(null);
+    setMovedMonthNotice({ title: project.title, targetYm });
+  };
+
+  const renderMonthPickerPanel = (project: WorkProject) => {
+    if (editingMonthProjectId !== project.id) return null;
+    const isCompletedProj = project.status === 'completed';
+    const highlightedYm = isCompletedProj
+      ? getProjectMonthKey(project)
+      : selectedYearMonth;
+    return (
+      <View
+        style={{
+          marginTop: 10,
+          padding: 10,
+          borderRadius: 12,
+          backgroundColor: 'rgba(7, 5, 13, 0.92)',
+          borderWidth: 1,
+          borderColor: secondaryColor,
+          gap: 8,
+        }}
+      >
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          <Text
+            style={{
+              color: secondaryColor,
+              fontSize: 10.5,
+              fontWeight: '900',
+            }}
+          >
+            📅{' '}
+            {isCompletedProj
+              ? 'MUDAR MÊS DE CONCLUSÃO'
+              : 'CONCLUIR EM QUAL MÊS?'}
+          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Pressable
+              onPress={() => setMonthPickerYear((y) => y - 1)}
+              style={{
+                paddingHorizontal: 7,
+                paddingVertical: 3,
+                borderRadius: 6,
+                backgroundColor: 'rgba(255,255,255,0.08)',
+              }}
+            >
+              <Text style={{ color: '#e2e8f0', fontSize: 11, fontWeight: '800' }}>
+                ◀
+              </Text>
+            </Pressable>
+            <Text style={{ color: '#ffffff', fontSize: 12, fontWeight: '900' }}>
+              {monthPickerYear}
+            </Text>
+            <Pressable
+              onPress={() => setMonthPickerYear((y) => y + 1)}
+              style={{
+                paddingHorizontal: 7,
+                paddingVertical: 3,
+                borderRadius: 6,
+                backgroundColor: 'rgba(255,255,255,0.08)',
+              }}
+            >
+              <Text style={{ color: '#e2e8f0', fontSize: 11, fontWeight: '800' }}>
+                ▶
+              </Text>
+            </Pressable>
+            <Pressable onPress={() => setEditingMonthProjectId(null)}>
+              <Text style={{ color: '#94a3b8', fontSize: 13, fontWeight: '900' }}>
+                ✕
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {MONTH_SHORT_NAMES_PT.map((mName, mIdx) => {
+            const candidateYm = `${monthPickerYear}-${String(mIdx + 1).padStart(
+              2,
+              '0'
+            )}`;
+            const isCurrent = candidateYm === highlightedYm;
+            return (
+              <Pressable
+                key={candidateYm}
+                onPress={() => handleSelectCompletionMonth(project, mIdx)}
+                style={{
+                  width: '23%',
+                  paddingVertical: 7,
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  alignItems: 'center',
+                  borderColor: isCurrent
+                    ? '#10b981'
+                    : 'rgba(255,255,255,0.12)',
+                  backgroundColor: isCurrent
+                    ? 'rgba(16,185,129,0.28)'
+                    : 'rgba(255,255,255,0.05)',
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: '800',
+                    color: isCurrent ? '#6ee7b7' : '#cbd5e1',
+                  }}
+                >
+                  {mName}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+    );
+  };
 
   // Manual hours add / subtract / override state
   const [adjustingHoursProjectId, setAdjustingHoursProjectId] = useState<
@@ -1500,15 +1705,31 @@ export const ProjectsTabMobile: React.FC<ProjectsTabMobileProps> = ({
                       </Pressable>
                     </View>
 
-                    <Pressable
-                      onPress={() => onCompleteProject(project.id)}
-                      style={styles.completeProjectBtn}
-                    >
-                      <Text style={styles.completeProjectBtnText}>
-                        ✓ Concluir Projeto
-                      </Text>
-                    </Pressable>
+                    <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                      <Pressable
+                        onPress={() => openMonthPicker(project)}
+                        style={[
+                          styles.footerSecondaryBtn,
+                          editingMonthProjectId === project.id && {
+                            borderColor: secondaryColor,
+                            backgroundColor: `${secondaryColor}28`,
+                          },
+                        ]}
+                      >
+                        <Text style={styles.footerSecondaryText}>📅</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => onCompleteProject(project.id)}
+                        style={styles.completeProjectBtn}
+                      >
+                        <Text style={styles.completeProjectBtnText}>
+                          ✓ Concluir Projeto
+                        </Text>
+                      </Pressable>
+                    </View>
                   </View>
+
+                  {renderMonthPickerPanel(project)}
                 </>
               )}
             </View>
@@ -1527,6 +1748,53 @@ export const ProjectsTabMobile: React.FC<ProjectsTabMobileProps> = ({
           {formatBrl(monthlyMetrics.completedBrl)})
         </Text>
       </View>
+
+      {movedMonthNotice && (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            padding: 10,
+            marginBottom: 10,
+            borderRadius: 12,
+            backgroundColor: 'rgba(6, 182, 212, 0.16)',
+            borderWidth: 1,
+            borderColor: 'rgba(34, 211, 238, 0.45)',
+          }}
+        >
+          <Text style={{ color: '#cffafe', fontSize: 11.5, flex: 1 }}>
+            📅 {movedMonthNotice.title} agora está em{' '}
+            {formatYearMonthPt(movedMonthNotice.targetYm)}.
+          </Text>
+          {movedMonthNotice.targetYm !== selectedYearMonth && (
+            <Pressable
+              onPress={() => {
+                setSelectedYearMonth(movedMonthNotice.targetYm);
+                setMovedMonthNotice(null);
+              }}
+              style={{
+                paddingHorizontal: 9,
+                paddingVertical: 5,
+                borderRadius: 8,
+                backgroundColor: 'rgba(34, 211, 238, 0.25)',
+                borderWidth: 1,
+                borderColor: '#67e8f9',
+              }}
+            >
+              <Text style={{ color: '#ffffff', fontSize: 10.5, fontWeight: '900' }}>
+                Ver {formatYearMonthPt(movedMonthNotice.targetYm, true)}
+              </Text>
+            </Pressable>
+          )}
+          <Pressable onPress={() => setMovedMonthNotice(null)}>
+            <Text style={{ color: '#94a3b8', fontSize: 13, fontWeight: '900' }}>
+              ✕
+            </Text>
+          </Pressable>
+        </View>
+      )}
 
       {completedProjectsForMonth.length === 0 ? (
         <View style={styles.emptyBox}>
@@ -1634,6 +1902,25 @@ export const ProjectsTabMobile: React.FC<ProjectsTabMobileProps> = ({
                     </Text>
                   </Pressable>
                   <Pressable
+                    onPress={() => openMonthPicker(project)}
+                    style={[
+                      styles.footerSecondaryBtn,
+                      editingMonthProjectId === project.id && {
+                        borderColor: secondaryColor,
+                        backgroundColor: `${secondaryColor}28`,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.footerSecondaryText,
+                        { color: secondaryColor },
+                      ]}
+                    >
+                      📅 Mudar Mês
+                    </Text>
+                  </Pressable>
+                  <Pressable
                     onPress={() => onRestoreProject(project.id)}
                     style={styles.footerSecondaryBtn}
                   >
@@ -1650,6 +1937,8 @@ export const ProjectsTabMobile: React.FC<ProjectsTabMobileProps> = ({
                   <Text style={styles.footerTrashText}>🗑️ Lixeira</Text>
                 </Pressable>
               </View>
+
+              {renderMonthPickerPanel(project)}
             </View>
           );
         })

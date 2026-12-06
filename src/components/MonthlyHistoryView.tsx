@@ -31,6 +31,8 @@ import {
   getProjectTotalSeconds,
   getProjectMonthKey,
   getProjectPaymentBreakdown,
+  buildCompletedAtForYearMonth,
+  formatYearMonthPt,
 } from './ProjectsView';
 
 interface MonthlyHistoryViewProps {
@@ -102,6 +104,51 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
     string | null
   >(null);
   const [valueInputUsd, setValueInputUsd] = useState('');
+
+  // Change completion month state in Dale
+  const [editingMonthProjectId, setEditingMonthProjectId] = useState<
+    string | null
+  >(null);
+  const [monthPickerYear, setMonthPickerYear] = useState<number>(
+    () => parseInt(currentMonthKey.slice(0, 4), 10) || now.getFullYear()
+  );
+  const [movedMonthNotice, setMovedMonthNotice] = useState<{
+    title: string;
+    targetYm: string;
+  } | null>(null);
+
+  const openMonthPicker = (proj: WorkProject) => {
+    if (!onUpdateProject) return;
+    if (editingMonthProjectId === proj.id) {
+      setEditingMonthProjectId(null);
+      return;
+    }
+    const baseYm = getProjectMonthKey(proj);
+    setMonthPickerYear(
+      parseInt(baseYm.slice(0, 4), 10) || new Date().getFullYear()
+    );
+    setEditingMonthProjectId(proj.id);
+  };
+
+  const handleSelectCompletionMonth = (
+    proj: WorkProject,
+    monthIndex0: number
+  ) => {
+    if (!onUpdateProject) return;
+    const mm = String(monthIndex0 + 1).padStart(2, '0');
+    const targetYm = `${monthPickerYear}-${mm}`;
+    const nextCompletedAt = buildCompletedAtForYearMonth(
+      targetYm,
+      proj.completedAt
+    );
+    onUpdateProject({
+      ...proj,
+      status: 'completed',
+      completedAt: nextCompletedAt,
+    });
+    setEditingMonthProjectId(null);
+    setMovedMonthNotice({ title: proj.title, targetYm });
+  };
 
   const openEditValue = (proj: WorkProject) => {
     if (!onUpdateProject) return;
@@ -988,6 +1035,40 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
         </div>
       )}
 
+      {/* Feedback banner after moving a project's completion month */}
+      {movedMonthNotice && (
+        <div className="flex items-center justify-between gap-2 px-4 py-2.5 mb-4 rounded-xl bg-cyan-500/15 border border-cyan-400/45 text-xs text-cyan-200 animate-drawer-open">
+          <div className="flex items-center gap-2 min-w-0">
+            <Calendar className="w-4 h-4 text-cyan-300 shrink-0" />
+            <span className="truncate">
+              <strong>{movedMonthNotice.title}</strong> agora está finalizado em{' '}
+              <strong>{formatYearMonthPt(movedMonthNotice.targetYm)}</strong>.
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {movedMonthNotice.targetYm !== selectedMonth && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedMonth(movedMonthNotice.targetYm);
+                  setMovedMonthNotice(null);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-cyan-500/25 hover:bg-cyan-500/40 border border-cyan-300/60 text-[11px] font-bold text-white cursor-pointer"
+              >
+                Ver {formatYearMonthPt(movedMonthNotice.targetYm, true)}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setMovedMonthNotice(null)}
+              className="text-slate-400 hover:text-white cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Completed Projects in the Month Section */}
       {monthCompletedProjects.length > 0 && (
         <div className="rounded-2xl bg-[#0f0a1e]/90 border border-emerald-500/30 p-5 mb-6 shadow-xl">
@@ -1017,9 +1098,10 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
               return (
                 <div
                   key={proj.id}
-                  className="p-3.5 rounded-xl bg-[#150e28]/90 border border-emerald-500/25 flex items-center justify-between gap-3"
+                  className="p-3.5 rounded-xl bg-[#150e28]/90 border border-emerald-500/25 flex flex-col gap-2.5"
                 >
-                  <div className="min-w-0">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                       <span className="text-sm font-bold text-white truncate">
@@ -1149,7 +1231,7 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
                         )}
                       </>
                     )}
-                    <div className="flex items-center justify-end gap-2 mt-1">
+                    <div className="flex items-center justify-end gap-2 mt-1 flex-wrap">
                       {onUpdateProject && editingValueProjectId !== proj.id && (
                         <button
                           type="button"
@@ -1157,6 +1239,16 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
                           className="text-[10px] text-emerald-300 hover:text-emerald-200 underline cursor-pointer"
                         >
                           Mudar Valor
+                        </button>
+                      )}
+                      {onUpdateProject && (
+                        <button
+                          type="button"
+                          onClick={() => openMonthPicker(proj)}
+                          className="text-[10px] text-cyan-300 hover:text-cyan-200 underline cursor-pointer"
+                          title="Mudar o mês em que este projeto foi finalizado"
+                        >
+                          Mudar Mês
                         </button>
                       )}
                       {onRestoreProject && (
@@ -1170,6 +1262,69 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
                       )}
                     </div>
                   </div>
+                  </div>
+
+                  {editingMonthProjectId === proj.id && onUpdateProject && (
+                    <div className="p-2.5 rounded-xl bg-black/80 border border-cyan-400/45 space-y-2 animate-drawer-open">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-300 flex items-center gap-1">
+                          <Calendar className="w-3 h-3" />
+                          Mudar Mês de Conclusão
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setMonthPickerYear((y) => y - 1)}
+                            className="p-0.5 rounded bg-white/5 hover:bg-white/15 text-slate-300 cursor-pointer"
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="text-xs font-mono font-bold text-white px-1">
+                            {monthPickerYear}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setMonthPickerYear((y) => y + 1)}
+                            className="p-0.5 rounded bg-white/5 hover:bg-white/15 text-slate-300 cursor-pointer"
+                          >
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingMonthProjectId(null)}
+                            className="ml-1 text-slate-400 hover:text-white cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-4 sm:grid-cols-6 gap-1">
+                        {MONTH_SHORT_NAMES.map((mName, mIdx) => {
+                          const candidateYm = `${monthPickerYear}-${String(
+                            mIdx + 1
+                          ).padStart(2, '0')}`;
+                          const isCurrentProjMonth =
+                            candidateYm === getProjectMonthKey(proj);
+                          return (
+                            <button
+                              key={candidateYm}
+                              type="button"
+                              onClick={() =>
+                                handleSelectCompletionMonth(proj, mIdx)
+                              }
+                              className={`py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                                isCurrentProjMonth
+                                  ? 'bg-emerald-500/30 border-emerald-400 text-emerald-200'
+                                  : 'bg-white/5 border-white/10 text-slate-300 hover:bg-cyan-500/25 hover:border-cyan-400/60 hover:text-white'
+                              }`}
+                            >
+                              {mName}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}

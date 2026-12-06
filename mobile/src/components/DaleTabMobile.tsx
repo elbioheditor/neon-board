@@ -15,8 +15,10 @@ import {
   getBrasiliaYearMonth,
 } from '../core/timeUtils';
 import {
+  buildCompletedAtForYearMonth,
   formatBrl,
   formatUsd,
+  formatYearMonthPt,
   getProjectMonthKey,
   getProjectPaymentBreakdown,
   getProjectTotalSeconds,
@@ -100,6 +102,45 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
     string | null
   >(null);
   const [valueInputUsd, setValueInputUsd] = useState('');
+
+  // Change completion month state in Dale
+  const [editingMonthProjectId, setEditingMonthProjectId] = useState<
+    string | null
+  >(null);
+  const [monthPickerYear, setMonthPickerYear] = useState<number>(
+    () => parseInt(currentMonthKey.slice(0, 4), 10) || new Date().getFullYear()
+  );
+  const [movedMonthNotice, setMovedMonthNotice] = useState<{
+    title: string;
+    targetYm: string;
+  } | null>(null);
+
+  const openMonthPicker = (proj: WorkProject) => {
+    if (editingMonthProjectId === proj.id) {
+      setEditingMonthProjectId(null);
+      return;
+    }
+    const baseYm = getProjectMonthKey(proj);
+    setMonthPickerYear(
+      parseInt(baseYm.slice(0, 4), 10) || new Date().getFullYear()
+    );
+    setEditingMonthProjectId(proj.id);
+  };
+
+  const handleSelectCompletionMonth = (
+    proj: WorkProject,
+    monthIndex0: number
+  ) => {
+    const mm = String(monthIndex0 + 1).padStart(2, '0');
+    const targetYm = `${monthPickerYear}-${mm}`;
+    onUpdateProject({
+      ...proj,
+      status: 'completed',
+      completedAt: buildCompletedAtForYearMonth(targetYm, proj.completedAt),
+    });
+    setEditingMonthProjectId(null);
+    setMovedMonthNotice({ title: proj.title, targetYm });
+  };
 
   useEffect(() => {
     setBoardFilter(activeBoardId);
@@ -858,6 +899,53 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
         </View>
       </View>
 
+      {movedMonthNotice && (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            padding: 10,
+            marginBottom: 10,
+            borderRadius: 12,
+            backgroundColor: 'rgba(6, 182, 212, 0.16)',
+            borderWidth: 1,
+            borderColor: 'rgba(34, 211, 238, 0.45)',
+          }}
+        >
+          <Text style={{ color: '#cffafe', fontSize: 11.5, flex: 1 }}>
+            📅 {movedMonthNotice.title} agora está em{' '}
+            {formatYearMonthPt(movedMonthNotice.targetYm)}.
+          </Text>
+          {movedMonthNotice.targetYm !== selectedMonth && (
+            <Pressable
+              onPress={() => {
+                setSelectedMonth(movedMonthNotice.targetYm);
+                setMovedMonthNotice(null);
+              }}
+              style={{
+                paddingHorizontal: 9,
+                paddingVertical: 5,
+                borderRadius: 8,
+                backgroundColor: 'rgba(34, 211, 238, 0.25)',
+                borderWidth: 1,
+                borderColor: '#67e8f9',
+              }}
+            >
+              <Text style={{ color: '#ffffff', fontSize: 10.5, fontWeight: '900' }}>
+                Ver {formatYearMonthPt(movedMonthNotice.targetYm, true)}
+              </Text>
+            </Pressable>
+          )}
+          <Pressable onPress={() => setMovedMonthNotice(null)}>
+            <Text style={{ color: '#94a3b8', fontSize: 13, fontWeight: '900' }}>
+              ✕
+            </Text>
+          </Pressable>
+        </View>
+      )}
+
       {/* COMPLETED PROJECTS OF THE MONTH */}
       {monthCompletedProjects.length > 0 && (
         <View style={styles.projectsBox}>
@@ -871,8 +959,12 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
             const pRateUsd = pHours > 0 ? pPay.netUsd / pHours : 0;
 
             return (
-              <View key={proj.id} style={styles.projectRowCard}>
-                <View style={{ flex: 1, paddingRight: 8 }}>
+              <View
+                key={proj.id}
+                style={[styles.projectRowCard, { flexDirection: 'column', alignItems: 'stretch' }]}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <View style={{ flex: 1, paddingRight: 8 }}>
                   <View style={styles.projRowHeader}>
                     <Text style={styles.projRowTitle}>✓ {proj.title}</Text>
                     <View style={styles.clientBadge}>
@@ -1009,15 +1101,161 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
                     </>
                   )}
 
-                  <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
+                  <View style={{ flexDirection: 'row', gap: 10, marginTop: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                     <Pressable onPress={() => openEditValue(proj)}>
                       <Text style={styles.actionLinkGreen}>Mudar Valor</Text>
+                    </Pressable>
+                    <Pressable onPress={() => openMonthPicker(proj)}>
+                      <Text style={styles.actionLinkCyan}>Mudar Mês</Text>
                     </Pressable>
                     <Pressable onPress={() => onRestoreProject(proj.id)}>
                       <Text style={styles.actionLinkCyan}>Reativar</Text>
                     </Pressable>
                   </View>
                 </View>
+                </View>
+
+                {editingMonthProjectId === proj.id && (
+                  <View
+                    style={{
+                      marginTop: 10,
+                      padding: 10,
+                      borderRadius: 12,
+                      backgroundColor: 'rgba(7, 5, 13, 0.92)',
+                      borderWidth: 1,
+                      borderColor: secondaryColor,
+                      gap: 8,
+                    }}
+                  >
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          color: secondaryColor,
+                          fontSize: 10.5,
+                          fontWeight: '900',
+                        }}
+                      >
+                        📅 MUDAR MÊS DE CONCLUSÃO
+                      </Text>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 8,
+                        }}
+                      >
+                        <Pressable
+                          onPress={() => setMonthPickerYear((y) => y - 1)}
+                          style={{
+                            paddingHorizontal: 7,
+                            paddingVertical: 3,
+                            borderRadius: 6,
+                            backgroundColor: 'rgba(255,255,255,0.08)',
+                          }}
+                        >
+                          <Text
+                            style={{
+                              color: '#e2e8f0',
+                              fontSize: 11,
+                              fontWeight: '800',
+                            }}
+                          >
+                            ◀
+                          </Text>
+                        </Pressable>
+                        <Text
+                          style={{
+                            color: '#ffffff',
+                            fontSize: 12,
+                            fontWeight: '900',
+                          }}
+                        >
+                          {monthPickerYear}
+                        </Text>
+                        <Pressable
+                          onPress={() => setMonthPickerYear((y) => y + 1)}
+                          style={{
+                            paddingHorizontal: 7,
+                            paddingVertical: 3,
+                            borderRadius: 6,
+                            backgroundColor: 'rgba(255,255,255,0.08)',
+                          }}
+                        >
+                          <Text
+                            style={{
+                              color: '#e2e8f0',
+                              fontSize: 11,
+                              fontWeight: '800',
+                            }}
+                          >
+                            ▶
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => setEditingMonthProjectId(null)}
+                        >
+                          <Text
+                            style={{
+                              color: '#94a3b8',
+                              fontSize: 13,
+                              fontWeight: '900',
+                            }}
+                          >
+                            ✕
+                          </Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                    <View
+                      style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
+                    >
+                      {MONTH_SHORT_NAMES.map((mName, mIdx) => {
+                        const candidateYm = `${monthPickerYear}-${String(
+                          mIdx + 1
+                        ).padStart(2, '0')}`;
+                        const isCurrent =
+                          candidateYm === getProjectMonthKey(proj);
+                        return (
+                          <Pressable
+                            key={candidateYm}
+                            onPress={() =>
+                              handleSelectCompletionMonth(proj, mIdx)
+                            }
+                            style={{
+                              width: '23%',
+                              paddingVertical: 7,
+                              borderRadius: 8,
+                              borderWidth: 1,
+                              alignItems: 'center',
+                              borderColor: isCurrent
+                                ? '#10b981'
+                                : 'rgba(255,255,255,0.12)',
+                              backgroundColor: isCurrent
+                                ? 'rgba(16,185,129,0.28)'
+                                : 'rgba(255,255,255,0.05)',
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 11,
+                                fontWeight: '800',
+                                color: isCurrent ? '#6ee7b7' : '#cbd5e1',
+                              }}
+                            >
+                              {mName}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                )}
               </View>
             );
           })}
