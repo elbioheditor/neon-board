@@ -244,11 +244,6 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
       );
   }, [completedCards, allCards, selectedMonth, boardFilter]);
 
-  const totalMonthSeconds = useMemo(
-    () => monthCards.reduce((acc, c) => acc + (c.elapsedSeconds || 0), 0),
-    [monthCards]
-  );
-
   const monthCompletedProjects = useMemo(() => {
     const completedInMonth = projects.filter((p) => {
       if (p.status !== 'completed') return false;
@@ -334,11 +329,7 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
         (acc, p) => acc + getProjectTotalSeconds(p, allCards, nowMs),
         0
       );
-      const taskSeconds = mCards.reduce(
-        (acc, c) => acc + (c.elapsedSeconds || 0),
-        0
-      );
-      const totalSeconds = projectSeconds > 0 ? projectSeconds : taskSeconds;
+      const totalSeconds = projectSeconds;
       const hoursFloat = totalSeconds / 3600;
       const avgHourlyUsd = hoursFloat > 0 ? earnedUsd / hoursFloat : 0;
       const avgHourlyBrl = hoursFloat > 0 ? earnedBrl / hoursFloat : 0;
@@ -436,8 +427,7 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
       (acc, p) => acc + getProjectTotalSeconds(p, allCards, nowMs),
       0
     );
-    const hoursForRate =
-      projectSeconds > 0 ? projectSeconds / 3600 : totalMonthSeconds / 3600;
+    const hoursForRate = projectSeconds / 3600;
     const avgHourlyUsd = hoursForRate > 0 ? earnedUsd / hoursForRate : 0;
     const avgHourlyBrl = hoursForRate > 0 ? earnedBrl / hoursForRate : 0;
     return {
@@ -456,7 +446,6 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
     nowMs,
     usdToBrlRate,
     monthlyUsdToBrlRates,
-    totalMonthSeconds,
   ]);
 
   const groupedByDay = useMemo(() => {
@@ -480,7 +469,7 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
       `Ganhos no mês (USD): ${formatUsd(monthProjectStats.earnedUsd)}`,
       `Ganhos no mês (Convertido BRL): ${formatBrl(monthProjectStats.earnedBrl)} (Cotação R$ ${usdToBrlRate.toFixed(2)})`,
       `Valor da Hora Média: ${formatUsd(monthProjectStats.avgHourlyUsd)}/h (${formatBrl(monthProjectStats.avgHourlyBrl)}/h)`,
-      `Tempo total cronometrado: ${formatDurationHuman(totalMonthSeconds)}`,
+      `Tempo total gasto em projetos: ${formatDurationHuman(monthProjectStats.projectSeconds)}`,
       `Dias produtivos: ${activeDaysCount}`,
       `=============================================\n`,
     ];
@@ -634,11 +623,11 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
             className="p-4 rounded-xl bg-[#090612]/80 border border-cyan-500/25 animate-spring-pop shadow-lg hover:border-cyan-400/40 transition-all duration-300"
           >
             <span className="text-xs text-slate-400 uppercase tracking-wider font-semibold">
-              Tempo Total Cronometrado
+              Tempo Total Gasto em Projetos
             </span>
             <div className="text-2xl font-extrabold font-mono text-cyan-300 mt-1 flex items-center gap-2">
               <Timer className="w-5 h-5 text-fuchsia-400" />
-              <span>{formatDurationHuman(totalMonthSeconds)}</span>
+              <span>{formatDurationHuman(monthProjectStats.projectSeconds)}</span>
             </div>
           </div>
 
@@ -993,7 +982,7 @@ export const MonthlyHistoryView: React.FC<MonthlyHistoryViewProps> = ({
                     </div>
                     <div className="text-right">
                       <span className="text-[9px] uppercase tracking-wider text-slate-400 block">
-                        Horas Trabalhadas
+                        Tempo em Projetos
                       </span>
                       <span className="text-xs font-mono font-bold text-white">
                         ⏱ {formatStopwatch(m.totalSeconds)}

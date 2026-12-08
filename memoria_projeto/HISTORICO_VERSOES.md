@@ -1,5 +1,9 @@
 # Histórico de Versões e Atualizações — NEON
 
+## v1.5.10 (2026-12-08)
+- **Aba Dale agora exibe Tempo Total Gasto em Projetos (PC e Mobile)**:
+  - Substituído o indicador **"Tempo Total Cronometrado"** (de tarefas soltas) pelo **"Tempo Total Gasto em Projetos"** nos cards de resumo da aba **Dale**, no tooltip/resumo do **`Graphs`**, no cálculo da Hora Média (`$/h`) e no relatório exportado.
+
 ## v1.5.9 (2026-12-06)
 - **Valor Intacto nos Meses Passados (Cotação do Dólar Travada por Projeto e por Mês)**:
   - Adicionado travamento automático da cotação do dólar (`WorkProject.usdToBrlRate` + histórico `themeColors.monthlyUsdToBrlRates`) sempre que um projeto é finalizado ou pertence a um mês passado.

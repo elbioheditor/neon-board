@@ -199,11 +199,6 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
       );
   }, [completedCards, selectedMonth, boardFilter]);
 
-  const totalMonthSeconds = useMemo(
-    () => monthCards.reduce((acc, c) => acc + (c.elapsedSeconds || 0), 0),
-    [monthCards]
-  );
-
   const monthCompletedProjects = useMemo(() => {
     const completedInMonth = projects.filter((p) => {
       if (p.status !== 'completed') return false;
@@ -246,8 +241,7 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
       (acc, p) => acc + getProjectTotalSeconds(p, allCards, nowMs),
       0
     );
-    const hoursForRate =
-      projectSeconds > 0 ? projectSeconds / 3600 : totalMonthSeconds / 3600;
+    const hoursForRate = projectSeconds / 3600;
     const avgHourlyUsd = hoursForRate > 0 ? earnedUsd / hoursForRate : 0;
     const avgHourlyBrl = hoursForRate > 0 ? earnedBrl / hoursForRate : 0;
     return {
@@ -266,7 +260,6 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
     nowMs,
     usdToBrlRate,
     monthlyUsdToBrlRates,
-    totalMonthSeconds,
   ]);
 
   // 12-Month Yearly Bar Chart Data for "Graphs"
@@ -317,11 +310,7 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
         (acc, p) => acc + getProjectTotalSeconds(p, allCards, nowMs),
         0
       );
-      const taskSeconds = mCards.reduce(
-        (acc, c) => acc + (c.elapsedSeconds || 0),
-        0
-      );
-      const totalSeconds = projectSeconds > 0 ? projectSeconds : taskSeconds;
+      const totalSeconds = projectSeconds;
       const hoursFloat = totalSeconds / 3600;
       const avgHourlyUsd = hoursFloat > 0 ? earnedUsd / hoursFloat : 0;
       const avgHourlyBrl = hoursFloat > 0 ? earnedBrl / hoursFloat : 0;
@@ -777,7 +766,7 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
                   </Text>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={styles.smallMetaLabel}>HORAS TRABALHADAS</Text>
+                  <Text style={styles.smallMetaLabel}>TEMPO EM PROJETOS</Text>
                   <Text style={styles.inspectedHoursVal}>
                     ⏱ {formatStopwatch(inspectedMonth.totalSeconds)}
                   </Text>
@@ -918,7 +907,7 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
             {monthCompletedProjects.length}
           </Text>
           <Text style={styles.kpiSubValue}>
-            ⏱ {formatDurationHuman(monthProjectStats.projectSeconds)}
+            {monthCards.length} tarefas concluídas
           </Text>
         </View>
 
@@ -929,12 +918,12 @@ export const DaleTabMobile: React.FC<DaleTabMobileProps> = ({
           ]}
         >
           <Text style={[styles.kpiLabel, { color: '#f0abfc' }]}>
-            TAREFAS CONCLUÍDAS ({monthCards.length})
+            TEMPO EM PROJETOS
           </Text>
           <Text style={[styles.kpiMainValue, { color: '#ffffff' }]}>
-            {formatDurationHuman(totalMonthSeconds)}
+            {formatDurationHuman(monthProjectStats.projectSeconds)}
           </Text>
-          <Text style={styles.kpiSubValue}>Cronômetro total</Text>
+          <Text style={styles.kpiSubValue}>Tempo total gasto em projetos</Text>
         </View>
       </View>
 

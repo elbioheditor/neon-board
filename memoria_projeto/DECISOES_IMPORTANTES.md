@@ -54,8 +54,9 @@
   - Todo projeto **obrigatoriamente** pertence a um cliente (`clientName: string`). Não é possível criar um projeto sem informar/selecionar um cliente.
   - A aba **Projetos** conta com um gerenciador de **Clientes** e pílulas de seleção rápida no formulário de criação/edição.
   - **Regra dos Projetos Existentes (`Brody`):** Os dois projetos já criados pelo usuário (e qualquer projeto anterior sem cliente definido) recebem automaticamente o cliente **`Brody`** (`normalizeProjectsWithDefaultClient`).
-- **Opção `"Graphs"` na Aba Dale (Ao Lado Esquerdo do Mês Escolhido):**
-  - Na aba **Dale** (`src/components/MonthlyHistoryView.tsx`), imediatamente à esquerda do seletor de mês escolhido, há o botão **`Graphs`**.
+- **Opção `"Graphs"` e Métrica de Tempo na Aba Dale (Sempre Tempo Total Gasto em Projetos):**
+  - Na aba **Dale** (`src/components/MonthlyHistoryView.tsx` e `mobile/src/components/DaleTabMobile.tsx`), **não** se deve exibir o "Tempo Total Cronometrado" de tarefas soltas, e sim sempre o **Tempo Total Gasto em Projetos** (`monthProjectStats.projectSeconds`), incluindo no card principal do topo, no cálculo da Hora Média, no relatório exportado e no gráfico anual **`Graphs`**.
+  - Imediatamente à esquerda do seletor de mês escolhido, há o botão **`Graphs`**.
   - Ao abrir **`Graphs`**, é exibido um **gráfico de barras anual** mostrando os ganhos de cada mês do ano selecionado (`Jan` a `Dez`), acompanhado de seletor de ano e resumo anual.
   - **Tooltip Rico ao Passar o Mouse (`onMouseEnter` via `createPortal`):** Ao posicionar o mouse sobre qualquer mês no gráfico de barras, aparece um card flutuante detalhado com:
     1. Ganhos daquele mês em Dólar (`$`) e convertido em Reais (`R$`).
